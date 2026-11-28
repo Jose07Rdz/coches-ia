@@ -232,6 +232,7 @@ function onFrame(f) {
     (f.mode === "train" ? ` · Gen ${f.train.gen} · vivos ${f.alive}/${f.total}` : "") +
     (f.paused ? " · PAUSA" : "");
 
+  if (f.settings) renderLab(f);
   if (f.mode === "train") renderTrainStats(f);
   if (f.mode === "watch") renderRacers(f.racers);
   if (f.mode === "manual") renderManual(f);
@@ -325,6 +326,22 @@ function drawChart() {
   g.lineWidth = 1;
   g.fillStyle = "#9097a6";
   g.fillText(`gen ${historyRows[n - 1].gen}`, pad + w - 60, c.height - 6);
+
+  // Marcas de cambios en el laboratorio (se aplican entre la generación i y la i+1)
+  const marks = [];
+  historyRows.forEach((r, i) => {
+    if (!r.changes || !r.changes.length) return;
+    marks.push(r);
+    const xm = i + 1 < n ? (x(i) + x(i + 1)) / 2 : x(i);
+    g.strokeStyle = "#c77dff"; g.setLineDash([4, 4]);
+    g.beginPath(); g.moveTo(xm, 10); g.lineTo(xm, 10 + h); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = "#c77dff"; g.font = "bold 16px system-ui";
+    g.fillText(marks.length, xm + 4, 26);
+  });
+  $("#changes").innerHTML = marks.map((r, k) =>
+    `<li><b>${k + 1}</b> · gen ${r.gen}→${r.gen + 1}: ${r.changes.join(", ")}</li>`).join("");
+  g.font = "16px system-ui";
 }
 
 // ------------------------------------------------------------------ editor de pistas
@@ -461,6 +478,127 @@ $("#ed-delete").onclick = async () => {
   else toast((await r.json()).error, true);
 };
 
+// ------------------------------------------------------------------ laboratorio genético
+
+const pct = (v) => `${Math.round(v * 100)}%`;
+const LAB = [
+  { group: "Población" },
+  { key: "population", label: "Coches por generación", min: 10, max: 300, step: 10,
+    help: "Más coches = más ideas por generación, pero cada generación tarda más." },
+  { key: "elite", label: "Campeones que pasan intactos (élite)", min: 0, max: 30, step: 1,
+    help: "Los N mejores se copian tal cual. Con 0 se puede perder lo aprendido." },
+  { key: "immigrants", label: "Inmigrantes aleatorios", min: 0, max: 0.5, step: 0.05, fmt: pct,
+    help: "Coches nuevos con cerebro al azar en cada generación: aportan diversidad." },
+  { group: "Selección de padres" },
+  { key: "selection", label: "Método", options: [["tournament", "Torneo"], ["roulette", "Ruleta"], ["top", "Solo los mejores"]],
+    help: { tournament: "Se toman N coches al azar y el mejor de ellos es padre.",
+            roulette: "Cualquiera puede ser padre; cuanto más fitness, más probabilidad.",
+            top: "Solo el top X% puede tener hijos (todos con la misma probabilidad)." } },
+  { key: "tournament_size", label: "Tamaño del torneo", min: 2, max: 20, step: 1, show: (s) => s.selection === "tournament",
+    help: "Más grande = más presión: casi siempre ganan los mejores." },
+  { key: "top_percent", label: "Pueden ser padres", min: 0.02, max: 1, step: 0.02, fmt: pct, show: (s) => s.selection === "top",
+    help: "Porcentaje de los mejores que pueden reproducirse." },
+  { group: "Cómo son los hijos" },
+  { key: "crossover", label: "Tipo de hijo", options: [["uniform", "Mezcla peso por peso"], ["neuron", "Mezcla por neurona"], ["average", "Promedio de los padres"], ["none", "Clon (un solo padre)"]],
+    help: { uniform: "Cada conexión de la red se hereda al azar de papá o mamá.",
+            neuron: "Cada neurona se hereda completa de uno de los padres (suele funcionar mejor).",
+            average: "Cada conexión es un punto intermedio entre los dos padres.",
+            none: "Copia de un solo padre + mutación." } },
+  { key: "crossover_rate", label: "Hijos con dos padres", min: 0, max: 1, step: 0.05, fmt: pct, show: (s) => s.crossover !== "none",
+    help: "El resto son clones de un solo padre (siempre con mutación)." },
+  { group: "Mutación" },
+  { key: "mutation_rate", label: "Conexiones que mutan", min: 0, max: 1, step: 0.01, fmt: pct,
+    help: "Qué porcentaje de las conexiones de la red cambia en cada hijo." },
+  { key: "mutation_type", label: "Tipo de mutación", options: [["gauss", "Empujón (suma ruido)"], ["reset", "Reinicio (valor nuevo al azar)"]],
+    help: { gauss: "Ajusta un poco el valor que ya tenía: refina lo aprendido.",
+            reset: "Lo reemplaza por completo: más radical, puede olvidar cosas." } },
+  { key: "mutation_strength", label: "Fuerza", min: 0, max: 3, step: 0.05, fmt: (v) => v.toFixed(2), show: (s) => s.mutation_type === "gauss",
+    help: "Qué tan grande es el empujón (0.1 = sutil, 1 = brusco)." },
+  { key: "adaptive", label: "Mutación adaptativa", check: true,
+    help: "Si una pista no mejora respecto a la última vez, la mutación sube sola (hasta x2, máx. 50% de conexiones); al mejorar, baja." },
+];
+
+let labSettings = null, presets = {}, labTimer = null, labLockUntil = 0;
+const labPending = {};
+
+function buildLab() {
+  $("#lab-controls").innerHTML = LAB.map((c) => {
+    if (c.group) return `<div class="lab-group">${c.group}</div>`;
+    let input;
+    if (c.options) input = `<select data-key="${c.key}">${c.options.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
+    else if (c.check) input = `<label class="check"><input type="checkbox" data-key="${c.key}"> ${c.label}</label>`;
+    else input = `<input type="range" data-key="${c.key}" min="${c.min}" max="${c.max}" step="${c.step}">`;
+    const top = c.check ? "" : `<div class="top"><span>${c.label}</span><span class="val" data-val="${c.key}"></span></div>`;
+    return `<div class="lab-field" data-field="${c.key}">${top}${input}<div class="help" data-help="${c.key}"></div></div>`;
+  }).join("");
+
+  $$("#lab-controls [data-key]").forEach((el) => {
+    const c = LAB.find((x) => x.key === el.dataset.key);
+    const read = () => c.check ? el.checked : c.options ? el.value : +el.value;
+    el.addEventListener("input", () => {
+      labSettings[c.key] = read();
+      labPending[c.key] = read();
+      refreshLab(false);
+      clearTimeout(labTimer);
+      labTimer = setTimeout(() => {
+        send("settings", { values: { ...labPending } });
+        for (const k in labPending) delete labPending[k];
+        labLockUntil = Date.now() + 400;   // espera a que el servidor confirme
+      }, 250);
+    });
+  });
+}
+
+function refreshLab(setInputs = true) {
+  if (!labSettings) return;
+  for (const c of LAB) {
+    if (c.group) continue;
+    const v = labSettings[c.key];
+    const el = $(`#lab-controls [data-key="${c.key}"]`);
+    if (setInputs && document.activeElement !== el) {
+      if (c.check) el.checked = v; else el.value = v;
+    }
+    const val = $(`[data-val="${c.key}"]`);
+    if (val) val.textContent = c.fmt ? c.fmt(v) : c.options ? "" : v;
+    $(`[data-help="${c.key}"]`).textContent = typeof c.help === "object" ? c.help[v] : c.help;
+    $(`[data-field="${c.key}"]`).hidden = c.show ? !c.show(labSettings) : false;
+  }
+  // ¿Coincide con algún preset?
+  const match = Object.entries(presets).find(([, p]) =>
+    Object.keys(p.values).every((k) => p.values[k] === labSettings[k]));
+  $$("#lab-presets button").forEach((b) => b.classList.toggle("active", !!match && b.dataset.preset === match[0]));
+  $("#lab-preset-help").textContent = match ? presets[match[0]].help : "Personalizado: tus propios ajustes.";
+}
+
+function renderLab(f) {
+  // Mientras el usuario mueve un control, no pisamos su valor con el del servidor
+  if (!Object.keys(labPending).length && Date.now() > labLockUntil) {
+    labSettings = { ...f.settings };
+    refreshLab();
+  }
+  const lab = f.lab;
+  if (!lab) { $("#lab-status").innerHTML = ""; return; }
+  const e = lab.evolution;
+  let html = "";
+  if (e) {
+    html += `Última generación: <b>${e.elite}</b> élite · <b>${e.immigrants}</b> inmigrantes · <b>${e.children}</b> hijos (${e.crossed} con dos padres)<br>`;
+    html += `Mutación aplicada: <b>${pct(e.rate)}</b> de conexiones${labSettings.mutation_type === "gauss" ? ` · fuerza <b>${e.strength.toFixed(2)}</b>` : ""}`;
+    if (e.boost > 1.01) html += ` <span class="boost">(x${e.boost.toFixed(1)} por estancamiento)</span>`;
+  } else {
+    html += "Aún no termina la primera generación.";
+  }
+  if (lab.pending.length) html += `<div class="pending">Se aplicará en la próxima generación: ${lab.pending.join(" · ")}</div>`;
+  $("#lab-status").innerHTML = html;
+}
+
+async function loadPresets() {
+  presets = await (await fetch("/api/presets")).json();
+  $("#lab-presets").innerHTML = Object.entries(presets)
+    .map(([k, p]) => `<button data-preset="${k}" title="${p.help}">${p.label}</button>`).join("");
+  $("#lab-presets").onclick = (e) => e.target.dataset.preset && send("preset", { name: e.target.dataset.preset });
+  refreshLab();
+}
+
 // ------------------------------------------------------------------ controles
 
 $$("#tabs button").forEach((b) => (b.onclick = () => {
@@ -508,6 +646,8 @@ function loop() {
   if (tab === "editor") drawEditor(); else drawRace();
   requestAnimationFrame(loop);
 }
+buildLab();
+loadPresets();
 loadTracks();
 connect();
 drawChart();

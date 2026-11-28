@@ -69,9 +69,12 @@ def test_every_track_is_valid(path):
     assert np.isclose(d[0], track.width / 2, atol=1)
 
 
-def test_there_are_five_train_and_five_test_tracks():
-    assert len(list_tracks("train")) == 5
-    assert len(list_tracks("test")) == 5
+def test_the_f1_tracks_are_present():
+    # Puede haber más (las que crees con el editor), pero las 10 de F1 deben estar
+    train = {p.stem for p in list_tracks("train")}
+    test = {p.stem for p in list_tracks("test")}
+    assert {"monza", "silverstone", "spa", "red_bull_ring", "interlagos"} <= train
+    assert {"bahrain", "hungaroring", "zandvoort", "montreal", "barcelona"} <= test
 
 
 def test_validator_detects_overlapping_track():

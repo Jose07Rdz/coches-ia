@@ -99,5 +99,26 @@ input[type=range] { width: 100%; padding: 0; }
 #racers .name { flex: 1; }
 #racers .val { font-variant-numeric: tabular-nums; color: var(--dim); }
 
+/* Laboratorio genético */
+#lab { margin: 12px 0; background: var(--panel-2); border-radius: 8px; padding: 8px 12px 12px; }
+#lab summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0 2px; }
+.presets button { padding: 5px 0; font-size: 12px; }
+.lab-group { margin: 14px 0 4px; color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+.lab-field { margin: 6px 0 10px; }
+.lab-field .top { display: flex; justify-content: space-between; font-size: 13px; }
+.lab-field .val { font-variant-numeric: tabular-nums; color: var(--accent); }
+.lab-field .help { color: var(--dim); font-size: 11px; margin-top: 2px; }
+.lab-field select { margin-top: 4px; }
+.lab-field label.check { margin: 0; }
+.lab-status { font-size: 12px; background: var(--bg); border-radius: 6px; padding: 8px 10px; margin-top: 8px; }
+.lab-status:empty { display: none; }
+.lab-status .pending { color: var(--accent); }
+.lab-status .boost { color: #ff9f43; }
+.sw.mark { background: #c77dff; }
+.changes { font-size: 12px; color: var(--dim); padding-left: 18px; margin: 4px 0; }
+.changes li { margin: 2px 0; }
+.changes b { color: #c77dff; font-weight: 600; }
+
 #ed-problems { color: var(--red); padding-left: 18px; font-size: 12px; }
 #ed-problems.ok { color: var(--green); list-style: none; padding-left: 0; }

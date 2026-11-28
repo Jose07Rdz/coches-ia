@@ -10,11 +10,13 @@ import json
 import re
 import threading
 import time
+import traceback
 import unicodedata
 
 import numpy as np
 
 import config
+from src.genetics import PRESETS, GeneticSettings
 from src.simulation import Simulation
 from src.track import Track, list_tracks
 from src.trainer import Trainer, evaluate, load_champions, results_table
@@ -93,7 +95,21 @@ class Engine:
         self.results_version = 0
         self.watch_names = []
         self.watch_last = []
+        self.settings = GeneticSettings()     # el laboratorio genético edita este objeto
         threading.Thread(target=self._loop, daemon=True).start()
+
+    # ----- laboratorio genético
+
+    def set_settings(self, values):
+        with self.lock:
+            if self.trainer:
+                return self.trainer.update_settings(values)
+            return self.settings.update(values)
+
+    def apply_preset(self, name):
+        if name not in PRESETS:
+            raise ValueError(f"Preset desconocido: {name}")
+        return self.set_settings(PRESETS[name]["values"])
 
     # ----- comandos (los llama el servidor)
 
@@ -102,7 +118,7 @@ class Engine:
         if resume and not load_champions():
             raise ValueError("No hay campeones guardados para continuar")
         with self.lock:
-            self.trainer = Trainer(tracks, resume)
+            self.trainer = Trainer(tracks, resume, self.settings)
             self.sim = self.trainer.new_simulation()
             self.mode, self.paused = "train", False
             self.history_version += 1
@@ -191,10 +207,17 @@ class Engine:
             with self.lock:
                 if self.sim is not None and not self.paused and self.mode != "idle":
                     steps = self.speed if self.mode != "manual" else 1
-                    for _ in range(steps):
-                        self._step()
-                        if time.perf_counter() - t0 > 0.05:   # no congelar la vista
-                            break
+                    try:
+                        for _ in range(steps):
+                            self._step()
+                            if time.perf_counter() - t0 > 0.05:   # no congelar la vista
+                                break
+                    except Exception as e:
+                        # Que un error no mate el hilo en silencio: pausamos y lo mostramos en la web
+                        traceback.print_exc()
+                        self.paused = True
+                        self.results = {"kind": "error", "message": f"Error en la simulación: {e}"}
+                        self.results_version += 1
             time.sleep(max(0.0, 1 / config.FPS - (time.perf_counter() - t0)))
 
     def _step(self):
@@ -227,7 +250,11 @@ class Engine:
         with self.lock:
             snap = {"type": "frame", "mode": self.mode, "paused": self.paused, "speed": self.speed,
                     "busy": self.busy, "history_version": self.history_version,
-                    "results_version": self.results_version}
+                    "results_version": self.results_version, "settings": self.settings.to_dict()}
+            if self.trainer:
+                snap["lab"] = {"pending": self.trainer.pending_changes,
+                               "evolution": self.trainer.population.last_info,
+                               "boost": self.trainer.population.boost}
             sim = self.sim
             if sim is None:
                 return snap

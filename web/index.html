@@ -43,12 +43,23 @@
       </div>
       <div class="speeds"></div>
       <dl id="train-stats" class="stats"></dl>
+
+      <details id="lab" open>
+        <summary>🧬 Laboratorio genético</summary>
+        <p class="hint">Los cambios se aplican al crear la <b>siguiente generación</b> (también puedes ajustarlos antes de iniciar).</p>
+        <div id="lab-presets" class="presets"></div>
+        <p id="lab-preset-help" class="hint"></p>
+        <div id="lab-controls"></div>
+        <div id="lab-status" class="lab-status"></div>
+      </details>
+
       <button id="btn-champions" class="primary wide">Guardar campeones</button>
       <p class="hint">Prueba a toda la población en todas las pistas marcadas y guarda los 5 mejores en promedio.</p>
       <div id="champions-result"></div>
       <h3>Progreso</h3>
       <canvas id="chart" width="600" height="300"></canvas>
-      <p class="hint legend"><i class="sw best"></i> mejor <i class="sw mean"></i> media · arriba de 1 = vuelta completa (más alto = más rápido)</p>
+      <p class="hint legend"><i class="sw best"></i> mejor <i class="sw mean"></i> media · arriba de 1 = vuelta completa (más alto = más rápido) · <i class="sw mark"></i> cambio de ajustes</p>
+      <ul id="changes" class="changes"></ul>
       <h3>Récords por pista</h3>
       <table id="records" class="table"></table>
     </section>

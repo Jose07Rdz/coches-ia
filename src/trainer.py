@@ -14,6 +14,7 @@ import numpy as np
 import config
 from src.brain import Brain
 from src.evolution import Population
+from src.genetics import GeneticSettings
 from src.simulation import Simulation
 
 
@@ -81,19 +82,21 @@ def format_table(table):
 
 
 class Trainer:
-    def __init__(self, tracks, resume=False):
+    def __init__(self, tracks, resume=False, settings=None):
         if not tracks:
             raise ValueError("No hay pistas de entrenamiento")
         self.tracks = tracks
+        self.settings = settings or GeneticSettings()   # se puede cambiar en vivo
+        self.pending_changes = []    # cambios de ajustes que se aplicarán en la próxima generación
         champions = load_champions() if resume else []
-        self.population = Population(seed_brains=champions or None)
+        self.population = Population(self.settings.population, seed_brains=champions or None)
         self.history = []
         self.records = {}          # nombre de pista -> (mejor vuelta s, generación)
         config.SAVES_DIR.mkdir(exist_ok=True)
         if not resume or not config.HISTORY_FILE.exists():
-            with open(config.HISTORY_FILE, "w", newline="") as f:
+            with open(config.HISTORY_FILE, "w", newline="", encoding="utf-8") as f:
                 csv.writer(f).writerow(["generation", "track", "best_fitness", "mean_fitness",
-                                        "finished", "best_lap_s"])
+                                        "finished", "best_lap_s", "mutation_rate", "changes"])
 
     @property
     def generation(self):
@@ -114,12 +117,20 @@ class Trainer:
             self.records[name] = (lap, self.generation)
         stats = {"gen": self.generation, "track": name, "best": float(fit.max()),
                  "mean": float(fit.mean()), "finished": int(sim.finished.sum()), "lap": lap}
+        # Los cambios hechos durante esta generación se aplican al crear la siguiente
+        stats["changes"], self.pending_changes = self.pending_changes, []
+        stats["evolution"] = self.population.evolve(fit, self.settings, name)
         self.history.append(stats)
-        with open(config.HISTORY_FILE, "a", newline="") as f:
+        with open(config.HISTORY_FILE, "a", newline="", encoding="utf-8") as f:
             csv.writer(f).writerow([stats["gen"], name, f"{stats['best']:.3f}", f"{stats['mean']:.3f}",
-                                    stats["finished"], f"{lap:.3f}" if lap else ""])
-        self.population.evolve(fit)
+                                    stats["finished"], f"{lap:.3f}" if lap else "",
+                                    stats["evolution"]["rate"], "; ".join(stats["changes"])])
         return stats
+
+    def update_settings(self, values):
+        changes = self.settings.update(values)
+        self.pending_changes += changes
+        return changes
 
     def select_champions(self, k=config.N_CHAMPIONS):
         """Prueba a toda la población en todas las pistas de entrenamiento y guarda los k mejores."""

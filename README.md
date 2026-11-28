@@ -25,6 +25,22 @@ aprender a *manejar*. Al final se prueba a los mejores en **circuitos que nunca 
 - **Campeones:** se corre a toda la población en *todas* las pistas de entrenamiento y se guardan
   los 5 con mejor promedio (los más "todoterreno").
 
+## 🧬 Laboratorio genético
+
+En la pestaña **Entrenar** puedes cambiar cómo evoluciona la población, incluso en pleno
+entrenamiento (se aplica al crear la siguiente generación):
+
+| Ajuste | Opciones |
+|---|---|
+| Población | coches por generación, **élite** (cuántos pasan intactos), **inmigrantes** aleatorios |
+| Selección de padres | **torneo** (tamaño), **ruleta** (proporcional al fitness), **solo los mejores** (top %) |
+| Cómo son los hijos | mezcla **peso por peso**, mezcla **por neurona**, **promedio** de los padres o **clon**; % de hijos con dos padres |
+| Mutación | % de conexiones que mutan, **empujón** (con fuerza) o **reinicio**, y **mutación adaptativa** (sube sola si una pista se estanca, hasta x2) |
+
+Presets: **Normal**, **Conservador**, **Explorador** y **Caos**. Cada cambio queda marcado en la
+gráfica de progreso (línea morada), para que veas si ayudó o empeoró.
+Desde la consola: `python main.py --headless --preset explorador`.
+
 ## Pistas
 
 Versiones **simplificadas** de circuitos reales: conservan la forma general, pero no están a escala
@@ -82,7 +98,8 @@ src/geometry.py    intersecciones rayo/segmento vectorizadas
 src/track.py       pista a partir de puntos de control (spline, bordes, checkpoints, validador)
 src/car.py         física, sensores y choques de todos los coches a la vez
 src/brain.py       red neuronal en numpy (forward, mutar, cruzar, guardar)
-src/evolution.py   algoritmo genético
+src/evolution.py   algoritmo genético (selección, cruce, mutación, adaptativa)
+src/genetics.py    ajustes del laboratorio genético y presets
 src/simulation.py  una carrera: checkpoints, vueltas, fitness
 src/trainer.py     generaciones rotando pistas, campeones y evaluación
 src/engine.py      motor de la web: corre la simulación en un hilo

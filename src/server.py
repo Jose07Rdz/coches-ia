@@ -18,6 +18,7 @@ from aiohttp import WSMsgType, web
 
 import config
 from src.engine import Engine, all_tracks, load_track, save_track, track_path
+from src.genetics import PRESETS
 from src.track import Track
 
 WEB_DIR = config.ROOT / "web"
@@ -97,7 +98,14 @@ COMMANDS = {
     "restart": lambda m: engine.restart_manual(),
     "champions": lambda m: engine.save_champions(),
     "evaluate": lambda m: engine.evaluate_test(m.get("tracks")),
+    "settings": lambda m: engine.set_settings(m.get("values", {})),
+    "preset": lambda m: engine.apply_preset(m.get("name")),
 }
+
+
+async def presets(_request):
+    return web.json_response({k: {"label": v["label"], "help": v["help"], "values": v["values"]}
+                              for k, v in PRESETS.items()})
 
 
 async def ws_handler(request):
@@ -135,6 +143,7 @@ def make_app():
         web.delete("/api/track", delete_track),
         web.get("/api/history", history),
         web.get("/api/results", results),
+        web.get("/api/presets", presets),
         web.get("/ws", ws_handler),
         web.static("/static", WEB_DIR),
     ])

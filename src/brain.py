@@ -37,23 +37,48 @@ class Brain:
     def copy(self):
         return Brain(self.layers, [w.copy() for w in self.weights], [b.copy() for b in self.biases])
 
-    def mutate(self, rate=config.MUTATION_RATE, strength=config.MUTATION_STRENGTH, rng=None):
-        """Devuelve una copia con algunos pesos alterados al azar."""
+    def mutate(self, rate=config.MUTATION_RATE, strength=config.MUTATION_STRENGTH, rng=None,
+               kind="gauss"):
+        """Devuelve una copia con algunos pesos alterados al azar.
+
+        rate:     probabilidad de que cada peso mute (0.1 = 10% de los pesos)
+        strength: cuánto cambia un peso al mutar
+        kind:     "gauss" = se le suma ruido (un empujón)
+                  "reset" = se reemplaza por un valor nuevo al azar (olvida lo que sabía)
+        """
         rng = rng or _default_rng
         child = self.copy()
         for p in child.weights + child.biases:
             mask = rng.random(p.shape) < rate
-            p += mask * rng.normal(0, strength, p.shape)
+            if kind == "reset":
+                p[mask] = rng.normal(0, 1, int(mask.sum()))
+            else:
+                p += mask * rng.normal(0, strength, p.shape)
         return child
 
     @staticmethod
-    def crossover(a, b, rng=None):
-        """Hijo que toma cada peso al azar de uno de los dos padres."""
+    def crossover(a, b, rng=None, kind="uniform"):
+        """Hijo de dos padres.
+
+        "uniform": cada peso se toma al azar de uno de los padres
+        "neuron":  cada neurona se hereda COMPLETA (sus pesos de entrada + su sesgo) de un padre
+        "average": cada peso es un promedio ponderado de los dos padres
+        """
         rng = rng or _default_rng
-        pick = lambda x, y: np.where(rng.random(x.shape) < 0.5, x, y)
-        return Brain(a.layers,
-                     [pick(x, y) for x, y in zip(a.weights, b.weights)],
-                     [pick(x, y) for x, y in zip(a.biases, b.biases)])
+        weights, biases = [], []
+        for wa, wb, ba, bb in zip(a.weights, b.weights, a.biases, b.biases):
+            if kind == "neuron":
+                from_a = rng.random(wa.shape[1]) < 0.5        # una decisión por neurona
+                weights.append(np.where(from_a[None, :], wa, wb))
+                biases.append(np.where(from_a, ba, bb))
+            elif kind == "average":
+                t = rng.random()
+                weights.append(t * wa + (1 - t) * wb)
+                biases.append(t * ba + (1 - t) * bb)
+            else:
+                weights.append(np.where(rng.random(wa.shape) < 0.5, wa, wb))
+                biases.append(np.where(rng.random(ba.shape) < 0.5, ba, bb))
+        return Brain(a.layers, weights, biases)
 
     def save(self, path):
         arrays = {f"w{i}": w for i, w in enumerate(self.weights)}

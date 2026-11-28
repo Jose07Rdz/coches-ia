@@ -4,6 +4,7 @@ Modos:
   python main.py                         abre la app en el navegador (http://localhost:8000)
   python main.py --headless --gens 100   entrena sin interfaz (más rápido), elige campeones y los evalúa
   python main.py --headless --resume     continúa desde los campeones guardados
+  python main.py --headless --preset explorador   usa un preset del laboratorio genético
   python main.py --test                  evalúa a los campeones en las pistas de prueba
   python main.py --plot                  gráfica de la evolución del entrenamiento
 """
@@ -12,6 +13,7 @@ import csv
 import sys
 
 import config
+from src.genetics import PRESETS, GeneticSettings
 from src.track import load_tracks
 from src.trainer import (Trainer, evaluate, format_table, load_champions, results_table,
                          summary_line)
@@ -20,7 +22,10 @@ from src.trainer import (Trainer, evaluate, format_table, load_champions, result
 def train_headless(args):
     tracks = load_tracks("train")
     print("Pistas de entrenamiento:", ", ".join(t.name for t in tracks), "\n")
-    trainer = Trainer(tracks, args.resume)
+    settings = GeneticSettings()
+    settings.update(PRESETS[args.preset]["values"])
+    print(f"Laboratorio genético: preset '{args.preset}'")
+    trainer = Trainer(tracks, args.resume, settings)
     for _ in range(args.gens):
         sim = trainer.new_simulation()
         while not sim.done:
@@ -49,7 +54,7 @@ def plot(_args):
 
     if not config.HISTORY_FILE.exists():
         sys.exit("No hay historial todavía. Entrena primero.")
-    with open(config.HISTORY_FILE) as f:
+    with open(config.HISTORY_FILE, encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 8), sharex=True)
     gens = [int(r["generation"]) for r in rows]
@@ -84,6 +89,8 @@ def main():
     p.add_argument("--headless", action="store_true", help="entrenar sin interfaz")
     p.add_argument("--gens", type=int, default=100, help="generaciones en modo --headless")
     p.add_argument("--resume", action="store_true", help="continuar desde los campeones guardados")
+    p.add_argument("--preset", choices=list(PRESETS), default="normal",
+                   help="ajustes del algoritmo genético en modo --headless")
     p.add_argument("--test", action="store_true", help="evaluar campeones en pistas de prueba")
     p.add_argument("--plot", action="store_true", help="gráfica del entrenamiento")
     p.add_argument("--no-browser", action="store_true", help="no abrir el navegador automáticamente")

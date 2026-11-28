@@ -13,6 +13,7 @@ HISTORY_FILE = SAVES_DIR / "history.csv"
 PLOT_FILE = SAVES_DIR / "fitness.png"
 N_CHAMPIONS = 5             # cuántos mejores modelos se guardan
 AUTOSAVE_GENS = 20          # en la web, los campeones se guardan solos cada N generaciones
+CHAMPION_TRACKS = 6         # en cuántas pistas (como máximo) se prueba a la población para elegirlos
 
 # --- Servidor web ---
 HOST = "127.0.0.1"          # solo accesible desde tu computadora
@@ -26,6 +27,7 @@ HEIGHT = 800
 FPS = 60                    # 1 paso de simulación = 1/60 s de "tiempo de carrera"
 
 # --- Pista ---
+PX_PER_M = 4                # escala real: 4 px = 1 metro (coche de 5 m, pista de 15 m)
 TRACK_WIDTH = 60            # ancho por defecto (cada pista puede definir el suyo)
 CHECKPOINT_SPACING = 30     # píxeles entre checkpoints (se reparten a lo largo de la pista)
 
@@ -58,4 +60,5 @@ SEED = None                 # pon un número para resultados reproducibles
 
 # --- Reglas de cada generación ---
 CHECKPOINT_TIMEOUT = 90     # frames sin alcanzar checkpoint nuevo -> el coche queda fuera
-MAX_FRAMES = 60 * 45        # duración máxima de una generación (45 s)
+MAX_FRAMES = 60 * 45        # duración mínima del tope de una generación (45 s)
+MIN_AVG_SPEED = 2.5         # px/frame: el tope crece con el largo de la pista (Spa ~3 min)

@@ -83,12 +83,16 @@ async function loadTracks() {
   // Precargar el dibujo de todas las pistas (así no hay que esperar al cambiar de pista)
   tracks.filter((t) => !t.error).forEach((t) => trackLayer(t.key));
 
-  const options = groups().map((g) => `<optgroup label="${SPLIT_LABEL[g.split]}">
-    ${g.items.map((t) => `<option value="${t.key}">${t.name}${t.country ? " · " + t.country : ""}</option>`).join("")}
+  const label = (t) => `${t.name}${t.country ? " · " + t.country : ""}${t.length_m > 1500 ? ` (${(t.length_m / 1000).toFixed(1)} km)` : ""}`;
+  const options = (filter) => groups(filter).map((g) => `<optgroup label="${SPLIT_LABEL[g.split]}">
+    ${g.items.map((t) => `<option value="${t.key}">${label(t)}</option>`).join("")}
   </optgroup>`).join("");
-  for (const sel of ["#watch-track", "#manual-track", "#ed-load"]) {
+  const sets = { "#watch-track": options(), "#manual-track": options(),
+                 // el editor solo puede abrir pistas que caben en su lienzo (las creadas con él)
+                 "#ed-load": options((t) => t.editable) || `<option value="">(aún no hay pistas creadas con el editor)</option>` };
+  for (const [sel, html] of Object.entries(sets)) {
     const prev = $(sel).value;
-    $(sel).innerHTML = options;
+    $(sel).innerHTML = html;
     if (prev) $(sel).value = prev;
   }
   if (!$("#watch-track").dataset.init) {
@@ -98,18 +102,62 @@ async function loadTracks() {
   }
 }
 
+// Cada pista se pide una vez al servidor y se convierte en trazos vectoriales (Path2D),
+// así se puede dibujar con cualquier zoom sin perder nitidez.
 function trackLayer(key) {
   if (!layers[key]) {
     layers[key] = fetch(`/api/track?key=${encodeURIComponent(key)}`)
       .then((r) => r.json())
-      .then((geo) => {
-        const c = document.createElement("canvas");
-        c.width = W; c.height = H;
-        drawTrack(c.getContext("2d"), geo);
-        layers[key] = { geo, canvas: c };
-      });
+      .then((geo) => { layers[key] = { geo, paths: buildPaths(geo), ready: true }; });
   }
-  return layers[key].canvas ? layers[key] : null;
+  return layers[key].ready ? layers[key] : null;
+}
+
+function ringPath(pts, path = new Path2D()) {
+  path.moveTo(...pts[0]);
+  for (let i = 1; i < pts.length; i++) path.lineTo(...pts[i]);
+  path.closePath();
+  return path;
+}
+
+function buildPaths(geo) {
+  const { left: L, right: R } = geo;
+  const road = ringPath(R, ringPath(L));          // se rellena con "evenodd": queda el anillo
+  const walls = ringPath(R, ringPath(L));
+  // Tramos sobre un puente: se vuelven a dibujar encima, con sombra (ej. Suzuka)
+  const bridge = new Path2D(), bridgeEdges = new Path2D();
+  const n = L.length;
+  (geo.bridge || []).forEach((h, i) => {
+    if (h < 1.5) return;
+    const j = (i + 1) % n;
+    bridge.moveTo(...L[i]); bridge.lineTo(...L[j]); bridge.lineTo(...R[j]); bridge.lineTo(...R[i]); bridge.closePath();
+    bridgeEdges.moveTo(...L[i]); bridgeEdges.lineTo(...L[j]);     // solo los bordes (barandas)
+    bridgeEdges.moveTo(...R[i]); bridgeEdges.lineTo(...R[j]);
+  });
+  const hasBridge = (geo.bridge || []).some((h) => h >= 1.5);
+  return { road, walls, bridge: hasBridge ? bridge : null, bridgeEdges };
+}
+
+// ------------------------------------------------------------------ cámara 2D
+
+let cam2d = localStorage.getItem("cam2d") || "follow";
+let zoom2d = +(localStorage.getItem("zoom2d") || 0.8);
+const cam2dPos = { x: 0, y: 0, s: 1, key: null };
+
+function camera2d(f, geo) {
+  const [x0, y0, x1, y1] = geo.bbox;
+  const fitS = Math.min(W / (x1 - x0), H / (y1 - y0)) * 0.94;
+  let tx = (x0 + x1) / 2, ty = (y0 + y1) / 2, ts = fitS;
+  if (cam2d === "follow" && f.cars[f.leader]) {
+    [tx, ty] = f.cars[f.leader];
+    ts = Math.max(zoom2d, fitS);
+  }
+  if (cam2dPos.key !== f.track) Object.assign(cam2dPos, { x: tx, y: ty, s: ts, key: f.track });
+  const k = 0.18;                       // suavizado
+  cam2dPos.x += (tx - cam2dPos.x) * k;
+  cam2dPos.y += (ty - cam2dPos.y) * k;
+  cam2dPos.s += (ts - cam2dPos.s) * k;
+  return cam2dPos;
 }
 
 function drawTrack(g, geo) {
@@ -149,9 +197,22 @@ function drawTrack(g, geo) {
 
 // ------------------------------------------------------------------ dibujo de la carrera
 
-function drawCar(x, y, a, color, outline) {
+function drawStartLine(geo, s) {
+  const a = geo.left[0], b = geo.right[0];
+  ctx.lineWidth = Math.max(6, 4 / s);
+  for (let k = 0; k < 8; k++) {
+    ctx.strokeStyle = k % 2 ? "#000" : "#fff";
+    ctx.beginPath();
+    ctx.moveTo(a[0] + (b[0] - a[0]) * k / 8, a[1] + (b[1] - a[1]) * k / 8);
+    ctx.lineTo(a[0] + (b[0] - a[0]) * (k + 1) / 8, a[1] + (b[1] - a[1]) * (k + 1) / 8);
+    ctx.stroke();
+  }
+}
+
+function drawCar(x, y, a, color, outline, scale = 1) {
   ctx.save();
   ctx.translate(x, y); ctx.rotate(a);
+  if (scale !== 1) ctx.scale(scale, scale);
   ctx.fillStyle = color;
   ctx.fillRect(-CAR_L / 2, -CAR_W / 2, CAR_L, CAR_W);
   ctx.fillStyle = "rgba(0,0,0,0.45)";
@@ -162,6 +223,7 @@ function drawCar(x, y, a, color, outline) {
 
 function drawRace() {
   const f = frame;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (!f || !f.track) {
     ctx.fillStyle = COLORS.grass; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = "rgba(248,250,252,0.8)"; ctx.font = `500 26px ${FONT}`; ctx.textAlign = "center";
@@ -169,29 +231,56 @@ function drawRace() {
     ctx.textAlign = "start";
     return;
   }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = COLORS.grass;
+  ctx.fillRect(0, 0, W, H);
   const layer = trackLayer(f.track);
-  if (layer) ctx.drawImage(layer.canvas, 0, 0);
-  else { ctx.fillStyle = COLORS.grass; ctx.fillRect(0, 0, W, H); }
+  if (!layer) return;
+  const cam = camera2d(f, layer.geo);
+  const s = cam.s;
+  ctx.setTransform(s, 0, 0, s, W / 2 - cam.x * s, H / 2 - cam.y * s);
+
+  // Pista: asfalto (anillo), paredes, meta y puentes
+  ctx.fillStyle = COLORS.asphalt;
+  ctx.fill(layer.paths.road, "evenodd");
+  ctx.strokeStyle = COLORS.wall;
+  ctx.lineWidth = Math.max(2, 2 / s);
+  ctx.stroke(layer.paths.walls);
+  drawStartLine(layer.geo, s);
+  const carScale = Math.max(1, 9 / (CAR_L * s));          // en vista completa, coches visibles
 
   const racerColors = f.racers ? f.racers.map((r) => r.color) : null;
-  f.cars.forEach(([x, y, a, s], i) => {
-    if (s === 0 || i === f.leader) return;
-    const color = racerColors ? racerColors[i] : s === 2 ? COLORS.finished : COLORS.car;
-    drawCar(x, y, a, color, !!racerColors);
+  const drawCars = (onBridge) => f.cars.forEach(([x, y, a, st, z, b], i) => {
+    if (st === 0 || i === f.leader) return;
+    if (layer.paths.bridge && ((b || 0) > 1.5) !== onBridge) return;
+    const color = racerColors ? racerColors[i] : st === 2 ? COLORS.finished : COLORS.car;
+    drawCar(x, y, a, color, !!racerColors, carScale);
   });
+  drawCars(false);
+  if (layer.paths.bridge) {               // el puente tapa a los coches que pasan por debajo
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 18 * s; ctx.shadowOffsetY = 6 * s;
+    ctx.fillStyle = "#28354A";
+    ctx.fill(layer.paths.bridge);
+    ctx.restore();
+    ctx.strokeStyle = COLORS.wall; ctx.lineWidth = Math.max(2, 2 / s);
+    ctx.stroke(layer.paths.bridgeEdges);
+    drawCars(true);
+  }
+
   const [lx, ly, la, ls] = f.cars[f.leader];
   if (ls === 1) {   // sensores del líder
-    ctx.strokeStyle = COLORS.sensor; ctx.fillStyle = COLORS.sensor; ctx.lineWidth = 1;
+    ctx.strokeStyle = COLORS.sensor; ctx.fillStyle = COLORS.sensor; ctx.lineWidth = Math.max(1, 1.2 / s);
     f.sensor_angles.forEach((deg, k) => {
       const ang = la + deg * Math.PI / 180, d = f.sensors[k] * f.sensor_length;
       const ex = lx + Math.cos(ang) * d, ey = ly + Math.sin(ang) * d;
       ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.beginPath(); ctx.arc(ex, ey, 3, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(ex, ey, Math.max(3, 3 / s), 0, 7); ctx.fill();
     });
   }
   if (ls !== 0 || f.mode === "manual") {
-    const color = racerColors ? racerColors[f.leader] : f.mode === "manual" ? COLORS.leader : COLORS.leader;
-    drawCar(lx, ly, la, color, true);
+    const color = racerColors ? racerColors[f.leader] : COLORS.leader;
+    drawCar(lx, ly, la, color, true, carScale * (cam2d === "fit" ? 1.5 : 1));
   }
 }
 
@@ -446,6 +535,7 @@ function showProblems(problems) {
 }
 
 function drawEditor() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (ed.preview && ed.preview.left) drawTrack(ctx, ed.preview);
   else { ctx.fillStyle = COLORS.grass; ctx.fillRect(0, 0, W, H); }
   const pts = ed.points;
@@ -821,11 +911,28 @@ function applyView() {
   $("#world3d").hidden = !three;
   $("#view-controls").hidden = tab === "editor";
   $("#cam-toggle").hidden = view !== "3d";
+  $("#cam2d-toggle").hidden = view === "3d";
   $$("#view-toggle button").forEach((b) => setActive(b, b.dataset.view === view));
   const cam = window.View3D ? window.View3D.cameraMode : localStorage.getItem("cam3d") || "tv";
   $$("#cam-toggle button").forEach((b) => setActive(b, b.dataset.cam === cam));
+  $$("#cam2d-toggle button").forEach((b) => setActive(b, b.dataset.cam2d === cam2d));
   if (three) window.View3D.resize();
 }
+
+$("#cam2d-toggle").onclick = (e) => {
+  if (!e.target.dataset.cam2d) return;
+  cam2d = e.target.dataset.cam2d;
+  localStorage.setItem("cam2d", cam2d);
+  applyView();
+};
+// Rueda del mouse en 2D: acercar / alejar (pasa a modo "Seguir")
+world.addEventListener("wheel", (e) => {
+  if (tab === "editor" || view === "3d") return;
+  e.preventDefault();
+  zoom2d = Math.min(3, Math.max(0.08, zoom2d * (e.deltaY > 0 ? 0.88 : 1.14)));
+  localStorage.setItem("zoom2d", zoom2d);
+  if (cam2d !== "follow") { cam2d = "follow"; localStorage.setItem("cam2d", cam2d); applyView(); }
+}, { passive: false });
 
 $("#view-toggle").onclick = (e) => {
   const v = e.target.dataset.view;

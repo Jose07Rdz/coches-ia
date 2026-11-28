@@ -47,7 +47,11 @@ def all_tracks():
         for path in list_tracks(split):
             try:
                 t = Track.load(path)
-                out.append({"key": t.key, "split": split, "name": t.name, "country": t.country})
+                walls = np.vstack([t.left, t.right])
+                editable = bool(walls[:, 0].max() <= config.TRACK_AREA_WIDTH and walls[:, 1].max() <= config.HEIGHT)
+                out.append({"key": t.key, "split": split, "name": t.name, "country": t.country,
+                            "length_m": round(t.length / config.PX_PER_M),
+                            "editable": editable})   # cabe en el lienzo del editor
             except Exception as e:          # una pista rota no debe tumbar la app
                 out.append({"key": f"{split}/{path.stem}", "split": split,
                             "name": path.stem, "error": str(e)})
@@ -346,7 +350,11 @@ class Engine:
             snap.update({
                 "track": sim.track.key, "track_name": sim.track.name,
                 "time": round(sim.frame / config.FPS, 2),
-                "cars": np.round(np.column_stack([cars.x, cars.y, cars.angle, state]), 2).tolist(),
+                # x, y, ángulo, estado (0 fuera, 1 corriendo, 2 terminó), altura de la pista (m),
+                # altura del puente bajo el coche (m; > 0 = va por encima de otro tramo)
+                "cars": np.round(np.column_stack([cars.x, cars.y, cars.angle, state, sim.heights(),
+                                                  sim.track.bridge[(sim.next_cp - 1) % sim.track.n_checkpoints]]),
+                                 2).tolist(),
                 "leader": leader, "alive": int(cars.alive.sum()), "total": cars.n,
                 "sensors": np.round(sim.sensors[leader], 3).tolist(),
                 "sensor_angles": config.SENSOR_ANGLES_DEG, "sensor_length": config.SENSOR_LENGTH,

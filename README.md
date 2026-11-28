@@ -59,15 +59,24 @@ Desde la consola: `python main.py --headless --preset explorador`.
 
 ## Pistas
 
-Versiones **simplificadas** de circuitos reales: conservan la forma general, pero no están a escala
-(si lo estuvieran, varios tramos se encimarían con el ancho que necesita el coche).
+Los **24 circuitos del calendario 2026 de F1**, con su **trazado real**, a **escala real**
+(4 px = 1 m: el coche mide 5 m y la pista 15 m) y con su **elevación real**:
 
-| Entrenamiento (`tracks/train/`) | Prueba, nunca vistas (`tracks/test/`) |
+| Entrenamiento (`tracks/train/`, 16) | Prueba, nunca vistas (`tracks/test/`, 8) |
 |---|---|
-| Monza · Silverstone · Spa-Francorchamps · Red Bull Ring · Interlagos | Bahréin · Hungaroring · Zandvoort · Gilles Villeneuve · Barcelona-Catalunya |
+| Albert Park · Shanghái · Baréin · Jeddah · Miami · Gilles Villeneuve · Barcelona-Catalunya · Red Bull Ring · Silverstone · Spa-Francorchamps · Monza · Madring · Bakú · Circuito de las Américas · Interlagos · Yas Marina | Suzuka · Mónaco · Hungaroring · Zandvoort · Marina Bay · Hermanos Rodríguez · Las Vegas · Lusail |
 
-Puedes crear las tuyas con el **editor de la web**: se guardan en `tracks/custom/` (o en `train/` y
-`test/` si las eliges ahí). Un validador revisa que no tengan curvas imposibles ni tramos encimados.
+- **Trazados:** [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (GeoJSON, licencia MIT).
+- **Elevación:** satelital SRTM 30 m vía [Open Topo Data](https://www.opentopodata.org): Spa tiene ~106 m
+  de desnivel (Eau Rouge / Raidillon), Red Bull Ring ~61 m, Interlagos y Suzuka ~43 m.
+- **Puentes:** el cruce de **Suzuka** es un puente de verdad: el tramo de abajo pasa por debajo y, como
+  cada coche solo choca con las paredes de su propio tramo, nadie se estrella contra el puente.
+- Se regeneran con `python tools/import_f1.py <carpeta con f1-circuits>` (usa caché en `tools/.cache/`).
+- Ajustes hechos a los datos: Mónaco y Bakú con 11 m de ancho (son muy angostas), la salida del
+  castillo de Bakú separada de la recta (en los datos estaba encimada) y Marina Bay en su sentido real.
+
+Puedes crear pistas propias con el **editor de la web** (se guardan en `tracks/custom/`, `train/` o
+`test/`). Un validador revisa que no tengan curvas imposibles ni tramos encimados.
 
 ## Instalación
 
@@ -97,8 +106,13 @@ Abre **http://localhost:8000** en tu navegador, con 4 pestañas:
 
 ### Vista 3D
 
+En **2D** la cámara puede **seguir al líder** (rueda del mouse para acercar o alejar) o mostrar la
+pista **completa**.
+
 Con los botones **2D / 3D** (arriba a la derecha de la pista) cambias a una vista 3D hecha con
-[Three.js](https://threejs.org): pista con pianos y barreras, árboles, sombras y coches 3D. Cámaras:
+[Three.js](https://threejs.org): **terreno con el relieve real** (exagerado ×1.5 para que se aprecie),
+la pista subiendo y bajando las colinas, el puente de Suzuka con sus pilares, pianos, barreras,
+árboles, sombras y coches 3D. Cámaras:
 
 - **TV:** cámara alta que sigue al líder desde fuera del circuito
 - **Persecución:** detrás del líder
@@ -124,7 +138,8 @@ Sin interfaz (mucho más rápido):
 config.py          parámetros (población, mutación, sensores, física, puerto...)
 main.py            punto de entrada: servidor web o modos de consola
 src/geometry.py    intersecciones rayo/segmento vectorizadas
-src/track.py       pista a partir de puntos de control (spline, bordes, checkpoints, validador)
+src/track.py       pista: spline, bordes, checkpoints, alturas, paredes cercanas y validador
+tools/import_f1.py importa los circuitos reales (trazado + elevación + puentes)
 src/car.py         física, sensores y choques de todos los coches a la vez
 src/brain.py       red neuronal en numpy (forward, mutar, cruzar, guardar)
 src/evolution.py   algoritmo genético (selección, cruce, mutación, adaptativa)

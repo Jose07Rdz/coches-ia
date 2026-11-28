@@ -17,6 +17,8 @@ import numpy as np
 import config
 from src.geometry import segments_cross_matrix
 
+BRIDGE_CLEARANCE_M = 4.0   # dos tramos separados al menos esta altura no chocan entre sí
+
 
 def catmull_rom_closed(points, samples_per_segment):
     """Curva suave cerrada que pasa por todos los puntos de control."""
@@ -35,14 +37,18 @@ def catmull_rom_closed(points, samples_per_segment):
 
 
 def resample_closed(curve, spacing):
-    """Reparte puntos a la misma distancia (spacing) a lo largo de una curva cerrada."""
+    """Reparte puntos a la misma distancia (spacing) a lo largo de una curva cerrada.
+
+    La distancia se mide en x, y (columnas 0 y 1); las columnas extra (p. ej. alturas)
+    se interpolan junto con ellas.
+    """
     closed = np.vstack([curve, curve[:1]])
-    seg_len = np.linalg.norm(np.diff(closed, axis=0), axis=1)
+    seg_len = np.linalg.norm(np.diff(closed[:, :2], axis=0), axis=1)
     cum = np.concatenate([[0], np.cumsum(seg_len)])
     total = cum[-1]
     n = max(int(total // spacing), 3)
     s = np.linspace(0, total, n, endpoint=False)
-    return np.column_stack([np.interp(s, cum, closed[:, 0]), np.interp(s, cum, closed[:, 1])])
+    return np.column_stack([np.interp(s, cum, closed[:, k]) for k in range(closed.shape[1])])
 
 
 def fit_to_area(points, margin, width=config.TRACK_AREA_WIDTH, height=config.HEIGHT):
@@ -69,8 +75,22 @@ class Track:
         if data.get("fit", True):
             control = fit_to_area(control, self.width / 2 + 25)
         self.control = control             # puntos de control ya en coordenadas de pantalla
-        dense = catmull_rom_closed(control, 20)
-        self.center = resample_closed(dense, config.CHECKPOINT_SPACING)
+
+        # Alturas (en metros) de cada punto de control: terreno + puente (si lo hay)
+        n_ctrl = len(control)
+        ground = np.asarray(data.get("ground") or np.zeros(n_ctrl), dtype=float)
+        bridge = np.asarray(data.get("bridge") or np.zeros(n_ctrl), dtype=float)
+        if len(ground) != n_ctrl or len(bridge) != n_ctrl:
+            raise ValueError("ground/bridge deben tener un valor por punto")
+
+        # Pocos puntos (pistas del editor): curva suave. Muchos (pistas reales): ya vienen densos.
+        samples = 20 if n_ctrl < 100 else 2
+        dense = catmull_rom_closed(np.column_stack([control, ground, bridge]), samples)
+        sampled = resample_closed(dense, config.CHECKPOINT_SPACING)
+        self.center = sampled[:, :2]
+        self.ground = sampled[:, 2]                    # altura del terreno (m)
+        self.bridge = np.maximum(sampled[:, 3], 0)     # altura extra por puente (m)
+        self.elevation = self.ground + self.bridge     # altura de la pista (m)
 
         # Dirección de la pista en cada punto y su perpendicular (normal)
         tangent = np.roll(self.center, -1, axis=0) - np.roll(self.center, 1, axis=0)
@@ -110,12 +130,15 @@ class Track:
         probs = []
         n = self.n_checkpoints
 
-        # 1) Tramos distintos de la pista que pasan demasiado cerca (se encimarían)
-        d = np.linalg.norm(self.center[:, None] - self.center[None], axis=2)
         idx = np.arange(n)
         gap = np.abs(idx[:, None] - idx[None])
         gap = np.minimum(gap, n - gap) * config.CHECKPOINT_SPACING
-        bad = (gap > self.width * 2) & (d < self.width * 1.25)
+        # Dos tramos a distinta altura (un puente) sí pueden cruzarse
+        level = np.abs(self.elevation[:, None] - self.elevation[None]) < BRIDGE_CLEARANCE_M
+
+        # 1) Tramos distintos de la pista que pasan demasiado cerca (se encimarían)
+        d = np.linalg.norm(self.center[:, None] - self.center[None], axis=2)
+        bad = (gap > self.width * 2) & (d < self.width * 1.25) & level
         if bad.any():
             i, j = np.argwhere(bad)[0]
             probs.append(f"Dos tramos se enciman (cerca del punto {self.center[i].round().tolist()})")
@@ -124,31 +147,63 @@ class Track:
         for border in (self.left, self.right):
             a, b = border, np.roll(border, -1, axis=0)
             cross = segments_cross_matrix(a, b, a, b)
-            cross &= gap > config.CHECKPOINT_SPACING      # los vecinos comparten esquina
+            cross &= (gap > config.CHECKPOINT_SPACING) & level   # los vecinos comparten esquina
             if cross.any():
                 i, _ = np.argwhere(cross)[0]
                 probs.append(f"Curva demasiado cerrada (cerca de {border[i].round().tolist()})")
                 break
 
         # 3) Bordes izquierdo y derecho que se tocan
-        if segments_cross_matrix(self.left, np.roll(self.left, -1, axis=0),
-                                 self.right, np.roll(self.right, -1, axis=0)).any():
+        if (segments_cross_matrix(self.left, np.roll(self.left, -1, axis=0),
+                                  self.right, np.roll(self.right, -1, axis=0)) & level).any():
             probs.append("Los dos bordes se cruzan")
 
-        # 4) Fuera de la zona de dibujo
-        walls = np.vstack([self.left, self.right])
-        if (walls.min() < 0 or walls[:, 0].max() > config.TRACK_AREA_WIDTH
-                or walls[:, 1].max() > config.HEIGHT):
+        # 4) Coordenadas negativas (fuera del lienzo)
+        if np.vstack([self.left, self.right]).min() < 0:
             probs.append("La pista se sale de la zona de dibujo")
         return probs
 
     def geometry(self):
         """Datos para dibujar la pista en el navegador."""
         r = lambda a: np.round(a, 1).tolist()
+        walls = np.vstack([self.left, self.right])
         return {"key": self.key, "name": self.name, "country": self.country, "width": self.width,
                 "left": r(self.left), "right": r(self.right), "center": r(self.center),
                 "start": r(self.start_pos), "start_angle": self.start_angle,
-                "control": r(self.control), "length": self.length}
+                "control": r(self.control), "length": self.length,
+                "length_m": round(self.length / config.PX_PER_M),
+                "ground": r(self.ground), "bridge": r(self.bridge),
+                "bbox": r(np.concatenate([walls.min(axis=0), walls.max(axis=0)])),
+                "px_per_m": config.PX_PER_M}
+
+    def local_walls(self, next_cp, behind, ahead):
+        """Paredes cercanas a cada coche según su próximo checkpoint.
+
+        Para cada coche toma los segmentos de pared desde `behind` checkpoints atrás hasta
+        `ahead` adelante (ambos bordes). Devuelve (seg_a, seg_b) de forma (k, s, 2).
+        En pistas cortas usa todas las paredes.
+        """
+        n = self.n_checkpoints
+        k = len(next_cp)
+        if behind + ahead >= n:
+            a = np.broadcast_to(self.wall_a, (k,) + self.wall_a.shape)
+            b = np.broadcast_to(self.wall_b, (k,) + self.wall_b.shape)
+            return a, b
+        offsets = np.arange(-behind, ahead)
+        i = (np.asarray(next_cp)[:, None] + offsets[None, :]) % n          # (k, w)
+        j = (i + 1) % n
+        seg_a = np.concatenate([self.left[i], self.right[i]], axis=1)       # (k, 2w, 2)
+        seg_b = np.concatenate([self.left[j], self.right[j]], axis=1)
+        return seg_a, seg_b
+
+    def height_at(self, cp_prev, pos):
+        """Altura (m) de la pista para coches entre el checkpoint cp_prev y el siguiente."""
+        n = self.n_checkpoints
+        a, b = cp_prev % n, (cp_prev + 1) % n
+        seg = self.center[b] - self.center[a]
+        t = np.einsum("ij,ij->i", pos - self.center[a], seg) / np.maximum((seg ** 2).sum(axis=1), 1e-9)
+        t = np.clip(t, 0, 1)
+        return self.elevation[a] * (1 - t) + self.elevation[b] * t
 
 
 def list_tracks(split):

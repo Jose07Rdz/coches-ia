@@ -80,6 +80,9 @@ def test_stats_are_saved_and_old_files_load_as_classic(tmp_path):
 def test_faster_car_really_goes_faster():
     track = load_tracks("train")[0]
     sim = Simulation(track, [Brain(stats=[20] * 5), Brain(stats=[60, 20, 0, 20, 0])])
-    for _ in range(200):
-        sim.step(controls=(np.zeros(2), np.ones(2)))      # acelerador a fondo, sin girar
+    top = np.zeros(2)
+    for _ in range(120):
+        sim.step(controls=(0.0, 1.0))                      # acelerador a fondo, sin girar
+        top = np.maximum(top, sim.cars.speed)
     assert sim.cars.max_speed[1] > sim.cars.max_speed[0]
+    assert top[1] > top[0]                                 # y de verdad llega más rápido

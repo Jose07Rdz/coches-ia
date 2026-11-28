@@ -26,10 +26,12 @@ class Simulation:
         self.lap_frames = np.zeros(n, dtype=int)
         self.sensors = np.ones((n, len(config.SENSOR_ANGLES_DEG)))   # normalizados 0..1
         self.frame = 0
+        # Tiempo máximo según el largo de la pista (una vuelta en Spa dura mucho más)
+        self.max_frames = max(config.MAX_FRAMES, int(track.length / config.MIN_AVG_SPEED))
 
     @property
     def done(self):
-        return not self.cars.alive.any() or self.frame >= config.MAX_FRAMES
+        return not self.cars.alive.any() or self.frame >= self.max_frames
 
     def inputs(self, idx):
         """Lo que 've' la red: sensores + velocidad.
@@ -44,7 +46,7 @@ class Simulation:
         idx = np.flatnonzero(self.cars.alive)
         if idx.size == 0:
             return
-        self.sensors[idx] = self.cars.read_sensors(self.track, idx) / config.SENSOR_LENGTH
+        self.sensors[idx] = self.cars.read_sensors(self.track, idx, self.next_cp[idx]) / config.SENSOR_LENGTH
 
         if controls is None:
             inputs = self.inputs(idx)
@@ -72,7 +74,7 @@ class Simulation:
         self.lap_frames[lap] = self.frame + 1
 
         # ¿Chocó o se quedó atascado?
-        crash = self.cars.hits_wall(self.track, idx)
+        crash = self.cars.hits_wall(self.track, idx, self.next_cp[idx])
         self.crashed[idx[crash]] = True
         stuck = self.since_cp[idx] > config.CHECKPOINT_TIMEOUT
         out_of_race = crash | stuck | self.finished[idx]
@@ -84,8 +86,13 @@ class Simulation:
         return np.minimum(self.cp_passed / self.track.n_checkpoints, 1.0)
 
     def fitness(self):
-        speed_bonus = (config.MAX_FRAMES - self.lap_frames) / config.MAX_FRAMES
+        speed_bonus = (self.max_frames - self.lap_frames) / self.max_frames
         return np.where(self.finished, 1 + speed_bonus, self.progress())
+
+    def heights(self):
+        """Altura de la pista (m) bajo cada coche, para dibujarlos en 3D."""
+        idx = np.arange(self.cars.n)
+        return self.track.height_at(self.next_cp - 1, self.cars.positions(idx))
 
     def leader(self):
         """Índice del mejor coche ahora mismo (prefiere los que siguen vivos)."""

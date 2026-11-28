@@ -11,7 +11,11 @@ import numpy as np
 
 import config
 from src import stats as st
-from src.geometry import ray_distances, segments_cross_any
+from src.geometry import ray_distances_local, segments_cross_any_local
+
+# Paredes que se revisan alrededor del próximo checkpoint de cada coche (en checkpoints de 7.5 m)
+SENSOR_BEHIND, SENSOR_AHEAD = 4, 20     # los sensores ven hasta ~150 m adelante
+WALL_BEHIND, WALL_AHEAD = 3, 3          # para chocar solo importan las paredes inmediatas
 
 
 class Cars:
@@ -36,17 +40,18 @@ class Cars:
         a = self.angle[idx][:, None] + self.sensor_angles[None, :]
         return np.stack([np.cos(a), np.sin(a)], axis=-1)
 
-    def read_sensors(self, track, idx):
+    def read_sensors(self, track, idx, next_cp):
         """Distancia (en px) hasta la pared en cada dirección: (len(idx), n_sensores).
 
-        Cada coche ve hasta donde le alcanza su visión.
+        Cada coche ve hasta donde le alcanza su visión, y solo "ve" las paredes de su tramo
+        (así un puente o un tramo vecino no lo confunden).
         """
         dirs = self.sensor_dirs(idx)
         k, s, _ = dirs.shape
-        origins = np.repeat(self.positions(idx), s, axis=0)
-        reach = np.repeat(self.sensor_length[idx], s)
-        d = ray_distances(origins, dirs.reshape(-1, 2), track.wall_a, track.wall_b, reach)
-        return d.reshape(k, s)
+        origins = np.repeat(self.positions(idx)[:, None, :], s, axis=1)
+        reach = np.repeat(self.sensor_length[idx][:, None], s, axis=1)
+        seg_a, seg_b = track.local_walls(next_cp, SENSOR_BEHIND, SENSOR_AHEAD)
+        return ray_distances_local(origins, dirs, seg_a, seg_b, reach)
 
     def move(self, idx, steer, throttle):
         """Aplica volante y acelerador (valores entre -1 y 1) y avanza un frame."""
@@ -70,10 +75,9 @@ class Cars:
         c = self.positions(idx)
         return np.stack([c + fwd + side, c + fwd - side, c - fwd - side, c - fwd + side], axis=1)
 
-    def hits_wall(self, track, idx):
-        """¿Algún lado del coche toca una pared? (len(idx),) bool."""
+    def hits_wall(self, track, idx, next_cp):
+        """¿Algún lado del coche toca una pared de su tramo? (len(idx),) bool."""
         corners = self.corners(idx)
-        p1 = corners.reshape(-1, 2)
-        p2 = np.roll(corners, -1, axis=1).reshape(-1, 2)
-        hit = segments_cross_any(p1, p2, track.wall_a, track.wall_b)
-        return hit.reshape(-1, 4).any(axis=1)
+        p2 = np.roll(corners, -1, axis=1)
+        seg_a, seg_b = track.local_walls(next_cp, WALL_BEHIND, WALL_AHEAD)
+        return segments_cross_any_local(corners, p2, seg_a, seg_b).any(axis=1)

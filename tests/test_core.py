@@ -69,12 +69,38 @@ def test_every_track_is_valid(path):
     assert np.isclose(d[0], track.width / 2, atol=1)
 
 
-def test_the_f1_tracks_are_present():
-    # Puede haber más (las que crees con el editor), pero las 10 de F1 deben estar
+def test_the_24_real_f1_tracks_are_present():
+    # Puede haber más (las que crees con el editor), pero las 24 del calendario deben estar
     train = {p.stem for p in list_tracks("train")}
     test = {p.stem for p in list_tracks("test")}
-    assert {"monza", "silverstone", "spa", "red_bull_ring", "interlagos"} <= train
-    assert {"bahrain", "hungaroring", "zandvoort", "montreal", "barcelona"} <= test
+    assert len({"spa", "monza", "silverstone", "interlagos", "cota", "baku"} & train) == 6
+    assert {"suzuka", "monaco", "hungaroring", "marina_bay", "mexico", "las_vegas", "lusail"} <= test
+    assert len(train) + len(test) >= 24
+
+
+def test_real_tracks_have_real_length_and_elevation():
+    spa = Track.load(config.TRACKS_DIR / "train" / "spa.json")
+    assert 6.7 < spa.length / config.PX_PER_M / 1000 < 7.2          # Spa mide ~7 km
+    assert spa.elevation.max() - spa.elevation.min() > 80           # ~100 m de desnivel
+    assert spa.width / config.PX_PER_M == 15                        # pista de 15 m
+
+
+def test_suzuka_bridge_lets_the_track_cross_itself():
+    suzuka = Track.load(config.TRACKS_DIR / "test" / "suzuka.json")
+    assert suzuka.problems() == []
+    assert suzuka.bridge.max() > 8                                  # el puente mide ~9 m
+    # Hay dos tramos en el mismo lugar del mapa, a distinta altura
+    d = np.linalg.norm(suzuka.center[:, None] - suzuka.center[None], axis=2)
+    n = suzuka.n_checkpoints
+    gap = np.abs(np.arange(n)[:, None] - np.arange(n)[None])
+    i, j = np.argwhere((np.minimum(gap, n - gap) > 50) & (d < 20))[0]
+    assert abs(suzuka.elevation[i] - suzuka.elevation[j]) > 8
+    # Un coche en el tramo de abajo NO considera las paredes del puente (y viceversa)
+    low = min((i, j), key=lambda k: suzuka.elevation[k])
+    high = i + j - low
+    seg_a, _ = suzuka.local_walls(np.array([low]), 4, 20)
+    walls_high = np.concatenate([suzuka.left[high - 2:high + 3], suzuka.right[high - 2:high + 3]])
+    assert not any(np.allclose(w, s) for w in walls_high for s in seg_a[0])
 
 
 def test_validator_detects_overlapping_track():

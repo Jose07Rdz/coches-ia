@@ -61,6 +61,6 @@ def test_finish_during_autosave_waits_its_turn(engine):
 def test_watch_during_training_finishes_it_first(engine):
     engine.start_training(["train/monza"])
     wait_until(lambda: engine.trainer and engine.trainer.generation >= 2)
-    engine.watch("test/bahrain")
+    engine.watch("test/monaco")
     wait_until(lambda: engine.mode == "watch" and engine.busy is None)
     assert engine.trainer is None and len(engine.watch_names) == 5

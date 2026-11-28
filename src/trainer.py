@@ -145,12 +145,20 @@ class Trainer:
         return changes
 
     def select_champions(self, k=config.N_CHAMPIONS):
-        """Prueba a toda la población en todas las pistas de entrenamiento y guarda los k mejores."""
+        """Prueba a toda la población en varias pistas de entrenamiento y guarda los k mejores.
+
+        Con muchas pistas se usan como mucho config.CHAMPION_TRACKS, repartidas en la lista
+        (probar 100 coches en 16 pistas completas tardaría varios minutos).
+        """
         brains = self.population.brains
-        fit, prog, lap = evaluate(brains, self.tracks)
+        tracks = self.tracks
+        if len(tracks) > config.CHAMPION_TRACKS:
+            pick = np.linspace(0, len(tracks) - 1, config.CHAMPION_TRACKS).round().astype(int)
+            tracks = [tracks[i] for i in pick]
+        fit, prog, lap = evaluate(brains, tracks)
         best = np.argsort(fit.mean(axis=1))[::-1][:k]
         champions = [brains[i] for i in best]
-        table = results_table(fit[best], prog[best], lap[best], self.tracks, brains=champions)
+        table = results_table(fit[best], prog[best], lap[best], tracks, brains=champions)
         save_champions(champions, {"generation": self.generation, "train": table})
         return {**table, "generation": self.generation}
 

@@ -22,7 +22,7 @@ from src.track import Track, list_tracks
 from src.trainer import Trainer, evaluate, load_champions, results_table
 
 SPLITS = ("train", "test", "custom")
-CHAMPION_COLORS = ["#ffd23f", "#ff5d8f", "#3ddc97", "#4cc9f0", "#c77dff"]
+CHAMPION_COLORS = ["#FACC15", "#F472B6", "#22C55E", "#38BDF8", "#C084FC"]   # paleta de la web
 _KEY_RE = re.compile(r"^(train|test|custom)/[A-Za-z0-9_\-]+$")
 
 

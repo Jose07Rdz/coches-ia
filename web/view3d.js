@@ -5,7 +5,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const COLORS = {
-  car: 0x50aaff, leader: 0xffd23f, finished: 0x3ddc97,
+  car: 0x38bdf8, leader: 0xfacc15, finished: 0x22c55e,   // misma paleta que la vista 2D
   asphalt: 0x3a3b42, grass: 0x3d8b47, wall: 0xe8e8e8, sky: 0x9cc7ee,
 };
 const MAX_CARS = 400;

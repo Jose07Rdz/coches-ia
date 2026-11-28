@@ -7,10 +7,24 @@ const W = 1100, H = 800;
 const CAR_L = 20, CAR_W = 10;
 const SPEEDS = [[1, "x1"], [5, "x5"], [25, "x25"], [1000, "Máx"]];
 const SPLIT_LABEL = { train: "Entrenamiento", test: "Prueba (no vistas)", custom: "Mis pistas" };
-const COLORS = {
-  grass: "#22693a", asphalt: "#3c3d44", wall: "#ececec", cp: "rgba(255,255,255,0.06)",
-  car: "#50aaff", leader: "#ffd23f", finished: "#3ddc97", sensor: "#ff7a3c",
+// Paleta (alineada con los tokens de style.css, sistema de diseño de ui-ux-pro-max)
+const PALETTE = {
+  accent: "#22C55E", warning: "#FACC15", info: "#38BDF8", danger: "#F87171", purple: "#C084FC",
+  orange: "#FB923C", text: "#F8FAFC", muted: "#94A3B8", border: "#334155", card: "#0E1223",
 };
+const COLORS = {
+  grass: "#14532D", asphalt: "#1E293B", wall: "#E2E8F0", cp: "rgba(255,255,255,0.05)",
+  car: PALETTE.info, leader: PALETTE.warning, finished: PALETTE.accent, sensor: PALETTE.orange,
+};
+const FONT = "Fira Sans, system-ui, sans-serif";
+const MONO = "Fira Code, ui-monospace, monospace";
+const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+// Marca un botón como activo (visual + accesible para lectores de pantalla)
+function setActive(el, on) {
+  el.classList.toggle("active", !!on);
+  el.setAttribute("aria-pressed", on ? "true" : "false");
+}
 
 let tab = "train";
 let tracks = [];
@@ -41,7 +55,9 @@ function send(cmd, extra = {}) {
 let toastTimer;
 function toast(msg, error = false) {
   const t = $("#toast");
-  t.textContent = msg; t.className = error ? "error" : ""; t.hidden = false;
+  t.innerHTML = `${icon(error ? "alert" : "check")}<span></span>`;
+  t.querySelector("span").textContent = msg;
+  t.className = error ? "error" : ""; t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), 4000);
 }
@@ -64,6 +80,8 @@ async function loadTracks() {
   `).join("");
 
   updateTracksCount();
+  // Precargar el dibujo de todas las pistas (así no hay que esperar al cambiar de pista)
+  tracks.filter((t) => !t.error).forEach((t) => trackLayer(t.key));
 
   const options = groups().map((g) => `<optgroup label="${SPLIT_LABEL[g.split]}">
     ${g.items.map((t) => `<option value="${t.key}">${t.name}${t.country ? " · " + t.country : ""}</option>`).join("")}
@@ -146,7 +164,7 @@ function drawRace() {
   const f = frame;
   if (!f || !f.track) {
     ctx.fillStyle = COLORS.grass; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.font = "24px system-ui"; ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(248,250,252,0.8)"; ctx.font = `500 26px ${FONT}`; ctx.textAlign = "center";
     ctx.fillText(idleMessage(), W / 2, H / 2);
     ctx.textAlign = "start";
     return;
@@ -197,18 +215,21 @@ function drawNetwork(brain) {
     Wm.forEach((row, a) => row.forEach((w, b) => {
       const v = w / max;
       if (Math.abs(v) < 0.2) return;
-      g.strokeStyle = v > 0 ? `rgba(61,220,151,${Math.abs(v)})` : `rgba(255,93,108,${Math.abs(v)})`;
+      // Positivo = verde continuo, negativo = rojo punteado (no depende solo del color)
+      g.strokeStyle = v > 0 ? `rgba(34,197,94,${Math.abs(v)})` : `rgba(248,113,113,${Math.abs(v)})`;
+      g.setLineDash(v > 0 ? [] : [5, 4]);
       g.lineWidth = 1 + Math.abs(v) * 1.5;
       g.beginPath(); g.moveTo(...pos[li][a]); g.lineTo(...pos[li + 1][b]); g.stroke();
     }));
   });
+  g.setLineDash([]);
   activations.forEach((acts, li) => acts.forEach((v, k) => {
     const lum = Math.round(127 + 127 * Math.max(-1, Math.min(1, v)));
     g.fillStyle = `rgb(${lum},${lum},${lum})`;
-    g.strokeStyle = "#9097a6";
+    g.strokeStyle = PALETTE.muted;
     g.beginPath(); g.arc(...pos[li][k], 9, 0, 7); g.fill(); g.stroke();
   }));
-  g.fillStyle = "#9097a6"; g.font = "18px system-ui"; g.textAlign = "center";
+  g.fillStyle = PALETTE.muted; g.font = `20px ${FONT}`; g.textAlign = "center";
   const outX = pos[pos.length - 1][0][0];
   ["volante", "gas"].forEach((t, k) => g.fillText(t, outX - 10, pos[pos.length - 1][k][1] - 16));
   g.fillText("sensores + vel.", pos[0][0][0] + 30, 20);
@@ -221,8 +242,8 @@ function onFrame(f) {
   frame = f;
   $("#busy").hidden = !f.busy;
   $("#busy").textContent = f.busy || "";
-  $$(".speeds button").forEach((b) => b.classList.toggle("active", +b.dataset.speed === f.speed));
-  $("#btn-pause").textContent = f.paused ? "▶ Seguir" : "⏸ Pausar";
+  $$(".speeds button").forEach((b) => setActive(b, +b.dataset.speed === f.speed));
+  $("#btn-pause").innerHTML = f.paused ? `${icon("play")}<span>Seguir</span>` : `${icon("pause")}<span>Pausar</span>`;
 
   const showNet = f.brain && tab !== "editor" && tab !== "manual";
   $("#net-box").hidden = !showNet;
@@ -260,11 +281,13 @@ function renderTrainSummary(f) {
   $("#train-running").hidden = !training;
   $("#btn-resume").hidden = f.champions_gen == null;
   const disabled = !!f.busy;
-  for (const id of ["#btn-train", "#btn-resume", "#btn-pause", "#btn-stop"]) $(id).disabled = disabled;
+  // Empezar se bloquea mientras hay un trabajo en curso; Pausar/Terminar siempre funcionan
+  // (Terminar espera su turno si coincide con un autoguardado)
+  for (const id of ["#btn-train", "#btn-resume"]) $(id).disabled = disabled;
 
   let html;
-  if (f.busy) {
-    html = `<div class="big">⏳ ${f.busy}</div>`;
+  if (f.busy && !(training === "running" && f.train)) {
+    html = `<div class="big">${f.busy}</div><div class="bar"><i class="indeterminate"></i></div>`;
   } else if (training && f.train) {
     const t = f.train, last = t.last, total = f.total;
     const lead = Math.round(f.leader_progress * 100);
@@ -277,6 +300,7 @@ function renderTrainSummary(f) {
         (last.finished ? `<span class="good">${last.finished} completaron la vuelta</span>` +
           (last.lap ? `, la mejor en ${last.lap.toFixed(2)} s` : "") : "nadie completó la vuelta") + ".</div>";
     }
+    if (f.busy) html += `<div class="dim busy-line">${icon("save")}${f.busy}</div>`;
     lastRecords = t.records;
   } else {
     const n = $$("#train-tracks input:checked").length;
@@ -317,7 +341,7 @@ function resultsTable(res) {
   const cell = (c) => c.lap != null ? `<td class="ok">${c.lap.toFixed(2)}s</td>`
     : `<td class="fail">${Math.round(c.progress * 100)}%</td>`;
   return `<div class="scroll-x"><table class="table">
-    <tr><th></th>${res.tracks.map((t) => `<th title="${t}">${t.split(/[ -]/)[0].slice(0, 9)}</th>`).join("")}<th>✓</th></tr>
+    <tr><th></th>${res.tracks.map((t) => `<th title="${t}">${t.split(/[ -]/)[0].slice(0, 9)}</th>`).join("")}<th>Vueltas</th></tr>
     ${res.rows.map((r) => `<tr><td>${r.name.replace("Campeon", "C")}</td>${r.cells.map(cell).join("")}
       <td>${r.completed}/${res.tracks.length}</td></tr>`).join("")}
   </table></div><p class="hint">Verde = tiempo de vuelta · rojo = % recorrido antes de chocar</p>`;
@@ -328,7 +352,7 @@ function renderResults(res, silent) {
   if (res.kind === "error") { if (!silent) toast(res.message, true); return; }
   if (res.kind === "champions") {
     $("#champions-result").innerHTML = `<p class="hint">Campeones guardados en la generación ${res.generation ?? "?"}. Así les fue en las pistas de entrenamiento:</p>` + resultsTable(res);
-    if (!silent) toast(res.auto ? `💾 Campeones guardados automáticamente (generación ${res.generation})`
+    if (!silent) toast(res.auto ? `Campeones guardados automáticamente (generación ${res.generation})`
                                 : "¡Campeones guardados! Míralos en la pestaña Campeones.");
   }
   if (res.kind === "test") {
@@ -340,24 +364,29 @@ function renderResults(res, silent) {
 function drawChart() {
   const c = $("#chart"), g = c.getContext("2d");
   g.clearRect(0, 0, c.width, c.height);
-  const pad = 34, w = c.width - pad - 10, h = c.height - pad - 10;
-  const y = (v) => 10 + h - (v / 2) * h;
-  g.strokeStyle = "#333846"; g.fillStyle = "#9097a6"; g.font = "16px system-ui";
+  const pad = 44, w = c.width - pad - 14, h = c.height - 54;
+  const y = (v) => 14 + h - (v / 2) * h;
+  g.strokeStyle = PALETTE.border; g.fillStyle = PALETTE.muted; g.font = `20px ${MONO}`; g.lineWidth = 1;
   for (const v of [0, 1, 2]) {
     g.beginPath(); g.moveTo(pad, y(v)); g.lineTo(pad + w, y(v)); g.stroke();
-    g.fillText(v, 10, y(v) + 5);
+    g.fillText(v, 14, y(v) + 6);
   }
-  if (!historyRows.length) { g.fillText("Aún no hay generaciones", pad + 20, c.height / 2); return; }
+  if (!historyRows.length) {
+    g.font = `22px ${FONT}`; g.fillText("Aún no hay generaciones", pad + 20, c.height / 2);
+    return;
+  }
   const n = historyRows.length;
   const x = (i) => pad + (n === 1 ? w / 2 : (i * w) / (n - 1));
-  for (const [key, color] of [["mean", "#50aaff"], ["best", "#ffd23f"]]) {
-    g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
+  // Promedio = punteado azul, mejor = continuo amarillo (se distinguen sin depender del color)
+  for (const [key, color, dash] of [["mean", PALETTE.info, [8, 6]], ["best", PALETTE.warning, []]]) {
+    g.strokeStyle = color; g.lineWidth = 3.5; g.setLineDash(dash); g.beginPath();
     historyRows.forEach((r, i) => (i ? g.lineTo(x(i), y(r[key])) : g.moveTo(x(i), y(r[key]))));
     g.stroke();
   }
+  g.setLineDash([]);
   g.lineWidth = 1;
-  g.fillStyle = "#9097a6";
-  g.fillText(`gen ${historyRows[n - 1].gen}`, pad + w - 60, c.height - 6);
+  g.fillStyle = PALETTE.muted; g.font = `20px ${MONO}`;
+  g.fillText(`gen ${historyRows[0].gen} → ${historyRows[n - 1].gen}`, pad, c.height - 12);
 
   // Marcas de cambios en el laboratorio (se aplican entre la generación i y la i+1)
   const marks = [];
@@ -365,15 +394,14 @@ function drawChart() {
     if (!r.changes || !r.changes.length) return;
     marks.push(r);
     const xm = i + 1 < n ? (x(i) + x(i + 1)) / 2 : x(i);
-    g.strokeStyle = "#c77dff"; g.setLineDash([4, 4]);
-    g.beginPath(); g.moveTo(xm, 10); g.lineTo(xm, 10 + h); g.stroke();
+    g.strokeStyle = PALETTE.purple; g.lineWidth = 2; g.setLineDash([5, 5]);
+    g.beginPath(); g.moveTo(xm, 14); g.lineTo(xm, 14 + h); g.stroke();
     g.setLineDash([]);
-    g.fillStyle = "#c77dff"; g.font = "bold 16px system-ui";
-    g.fillText(marks.length, xm + 4, 26);
+    g.fillStyle = PALETTE.purple; g.font = `600 20px ${MONO}`;
+    g.fillText(marks.length, xm + 5, 32);
   });
   $("#changes").innerHTML = marks.map((r, k) =>
-    `<li><b>${k + 1}</b> · gen ${r.gen}→${r.gen + 1}: ${r.changes.join(", ")}</li>`).join("");
-  g.font = "16px system-ui";
+    `<li><b>${k + 1}</b>gen ${r.gen}→${r.gen + 1}: ${r.changes.join(", ")}</li>`).join("");
 }
 
 // ------------------------------------------------------------------ editor de pistas
@@ -413,7 +441,8 @@ function edChanged() {
 function showProblems(problems) {
   const ul = $("#ed-problems");
   ul.className = problems.length ? "" : "ok";
-  ul.innerHTML = problems.length ? problems.map((p) => `<li>${p}</li>`).join("") : "<li>✓ Pista válida</li>";
+  ul.innerHTML = problems.length ? problems.map((p) => `<li>${p}</li>`).join("")
+    : `<li class="valid">${icon("check")}Pista válida</li>`;
 }
 
 function drawEditor() {
@@ -430,18 +459,18 @@ function drawEditor() {
   if (pts.length > 1) {   // flecha de sentido
     const [a, b] = pts, ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
     ctx.save(); ctx.translate(...a); ctx.rotate(ang);
-    ctx.fillStyle = "#ff5d6c";
+    ctx.fillStyle = PALETTE.danger;
     ctx.beginPath(); ctx.moveTo(34, 0); ctx.lineTo(18, -8); ctx.lineTo(18, 8); ctx.fill();
     ctx.fillRect(10, -2, 10, 4);
     ctx.restore();
   }
   pts.forEach((p, i) => {
-    ctx.fillStyle = i === 0 ? "#ff5d6c" : "#ffd23f";
-    ctx.strokeStyle = "#000";
+    ctx.fillStyle = i === 0 ? PALETTE.danger : PALETTE.warning;
+    ctx.strokeStyle = "#020617"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(...p, i === 0 ? 9 : 7, 0, 7); ctx.fill(); ctx.stroke();
   });
   if (!pts.length) {
-    ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.font = "22px system-ui"; ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(248,250,252,0.8)"; ctx.font = `500 24px ${FONT}`; ctx.textAlign = "center";
     ctx.fillText("Haz clic para poner puntos de la línea central (mínimo 4)", W / 2, H / 2);
     ctx.textAlign = "start";
   }
@@ -598,7 +627,7 @@ function refreshLab(setInputs = true) {
   // ¿Coincide con algún preset?
   const match = Object.entries(presets).find(([, p]) =>
     Object.keys(p.values).every((k) => p.values[k] === labSettings[k]));
-  $$("#lab-presets button").forEach((b) => b.classList.toggle("active", !!match && b.dataset.preset === match[0]));
+  $$("#lab-presets button").forEach((b) => setActive(b, !!match && b.dataset.preset === match[0]));
   $("#lab-preset-help").textContent = match ? presets[match[0]].help : "Personalizado: tus propios ajustes.";
 }
 
@@ -633,8 +662,8 @@ async function loadPresets() {
 
 // ------------------------------------------------------------------ estadísticas del coche
 
-const STAT_COLORS = ["#ff5d6c", "#ffd23f", "#4cc9f0", "#3ddc97", "#c77dff"];
-const MODE_LABELS = { locked: "🔒 Bloqueada", low: "Poca", normal: "Normal", high: "Mucha", random: "🎲 Al azar" };
+const STAT_COLORS = [PALETTE.danger, PALETTE.warning, PALETTE.info, PALETTE.accent, PALETTE.purple];
+const MODE_LABELS = { locked: "Bloqueada", low: "Poca", normal: "Normal", high: "Mucha", random: "Al azar" };
 let statsMeta = null, statsLockUntil = 0;
 
 async function loadStatsMeta() {
@@ -687,23 +716,35 @@ function drawStatsChart() {
   const c = $("#stats-chart"), g = c.getContext("2d");
   if (!statsMeta) return;
   g.clearRect(0, 0, c.width, c.height);
-  const pad = 44, w = c.width - pad - 10, h = c.height - 58, max = statsMeta.max;
+  const pad = 44, w = c.width - pad - 70, h = c.height - 58, max = statsMeta.max;
   const y = (v) => 12 + h - (v / max) * h;
-  g.font = "22px system-ui"; g.fillStyle = "#9097a6"; g.strokeStyle = "#333846"; g.lineWidth = 1;
+  g.font = `20px ${MONO}`; g.fillStyle = PALETTE.muted; g.strokeStyle = PALETTE.border; g.lineWidth = 1;
   for (const v of [0, 20, 40, 60]) {
     g.beginPath(); g.moveTo(pad, y(v)); g.lineTo(pad + w, y(v)); g.stroke();
-    g.fillText(v, 6, y(v) + 5);
+    g.fillText(v, 6, y(v) + 6);
   }
   const rows = historyRows.filter((r) => r.stats_top);
-  if (!rows.length) { g.fillText("Aún no hay generaciones", pad + 20, c.height / 2); return; }
+  if (!rows.length) {
+    g.font = `22px ${FONT}`; g.fillText("Aún no hay generaciones", pad + 20, c.height / 2);
+    return;
+  }
   const n = rows.length, x = (i) => pad + (n === 1 ? w / 2 : (i * w) / (n - 1));
+  const ends = [];
   statsMeta.keys.forEach((k, s) => {
     g.strokeStyle = STAT_COLORS[s]; g.lineWidth = 4; g.beginPath();
     rows.forEach((r, i) => (i ? g.lineTo(x(i), y(r.stats_top[s])) : g.moveTo(x(i), y(r.stats_top[s]))));
     g.stroke();
+    ends.push([y(rows[n - 1].stats_top[s]), s]);
   });
-  // leyenda: solo los colores (los nombres están en las filas de arriba)
-  g.fillStyle = "#9097a6";
+  // Etiqueta al final de cada línea (no depender solo del color); se separan si se enciman
+  ends.sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < ends.length; i++) ends[i][0] = Math.max(ends[i][0], ends[i - 1][0] + 22);
+  g.font = `600 19px ${FONT}`;
+  for (const [ly, s] of ends) {
+    g.fillStyle = STAT_COLORS[s];
+    g.fillText(statsMeta.names[statsMeta.keys[s]].slice(0, 3), pad + w + 8, ly + 6);
+  }
+  g.fillStyle = PALETTE.muted; g.font = `20px ${MONO}`;
   g.fillText(`gen ${rows[0].gen} → ${rows[n - 1].gen}`, pad, c.height - 12);
 }
 
@@ -718,7 +759,7 @@ function miniStats(points) {
 
 $$("#tabs button").forEach((b) => (b.onclick = () => {
   tab = b.dataset.tab;
-  $$("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
+  $$("#tabs button").forEach((x) => setActive(x, x === b));
   $$("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== tab));
   if (tab === "editor") edChanged();
   applyView();
@@ -780,9 +821,9 @@ function applyView() {
   $("#world3d").hidden = !three;
   $("#view-controls").hidden = tab === "editor";
   $("#cam-toggle").hidden = view !== "3d";
-  $$("#view-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  $$("#view-toggle button").forEach((b) => setActive(b, b.dataset.view === view));
   const cam = window.View3D ? window.View3D.cameraMode : localStorage.getItem("cam3d") || "tv";
-  $$("#cam-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.cam === cam));
+  $$("#cam-toggle button").forEach((b) => setActive(b, b.dataset.cam === cam));
   if (three) window.View3D.resize();
 }
 

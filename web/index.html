@@ -4,103 +4,142 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Coches IA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>Coches IA</h1>
-  <nav id="tabs">
-    <button data-tab="train" class="active">Entrenar</button>
-    <button data-tab="watch">Campeones</button>
-    <button data-tab="manual">Manejar</button>
-    <button data-tab="editor">Editor de pistas</button>
+<!-- Íconos (contorno, 24x24). Se usan con <svg class="i"><use href="#i-..."/></svg> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17h14M3 13l2-5a2 2 0 0 1 1.9-1.4h10.2A2 2 0 0 1 19 8l2 5v4h-2"/><path d="M3 13h18M3 13v4h2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8M9 18h6"/></symbol>
+    <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 10.5 9.9 12M14.1 12l6.4-1.5M12 14.2V21"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1.2-4.4L16.5 4.3a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/><path d="M14.5 6.3l3.2 3.2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="2"/></symbol>
+    <symbol id="i-resume" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5"/><path d="M10 9v6l5-3z"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 5v14l10-7z"/><path d="M19 5v14"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z"/><path d="M8 3v5h7V3M7 21v-7h10v7"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h13l-2.5 4.5L18 13H5"/></symbol>
+    <symbol id="i-network" viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="19" cy="17" r="2"/><path d="M7 6.8 10.2 11M7 17.2l3.2-4.2M13.8 11.2l3.4-3M13.8 12.8l3.4 3.2"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M4 20h16M7 16V10M12 16V5M17 16v-4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="m7 15 4-4 3 3 5-6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h13M17 12l4 4-4 4M21 16H8"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4L13 5a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21z"/><path d="M21 21H7M8 10l6 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-test" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></symbol>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark"><svg class="i" aria-hidden="true"><use href="#i-car"/></svg></span>
+    <span class="brand-name">Coches<span>IA</span></span>
+  </div>
+  <nav id="tabs" aria-label="Secciones">
+    <button data-tab="train" class="active" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg><span>Entrenar</span></button>
+    <button data-tab="watch" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-trophy"/></svg><span>Campeones</span></button>
+    <button data-tab="manual" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-wheel"/></svg><span>Manejar</span></button>
+    <button data-tab="editor" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg><span>Editor de pistas</span></button>
   </nav>
-  <span id="busy" hidden></span>
-  <span id="conn" class="off">desconectado</span>
+  <div class="topbar-status">
+    <span id="busy" class="pill busy" role="status" hidden></span>
+    <span id="conn" class="pill off" role="status">desconectado</span>
+  </div>
 </header>
 
 <main>
   <div id="stage">
-    <canvas id="world" width="1100" height="800"></canvas>
+    <canvas id="world" width="1100" height="800" aria-label="Vista de la pista"></canvas>
     <div id="world3d" hidden></div>
-    <div id="hud"></div>
+    <div id="hud" aria-live="off"></div>
     <div id="view-controls">
-      <div class="seg" id="view-toggle">
-        <button data-view="2d">2D</button>
-        <button data-view="3d">3D</button>
+      <div class="seg" id="view-toggle" role="group" aria-label="Vista">
+        <button data-view="2d" aria-pressed="false">2D</button>
+        <button data-view="3d" aria-pressed="false">3D</button>
       </div>
-      <div class="seg" id="cam-toggle" hidden>
+      <div class="seg" id="cam-toggle" role="group" aria-label="Cámara" hidden>
         <button data-cam="tv" title="Cámara alta que sigue al líder">TV</button>
         <button data-cam="chase" title="Detrás del líder">Persecución</button>
         <button data-cam="top" title="Vista desde arriba">Cenital</button>
         <button data-cam="free" title="Arrastra para girar, rueda para zoom, clic derecho para mover">Libre</button>
       </div>
     </div>
-    <div id="toast" hidden></div>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
   <aside>
     <!-- ENTRENAR -->
     <section data-panel="train">
       <h2>Entrenar</h2>
-      <div id="train-summary" class="summary"></div>
+      <div id="train-summary" class="card summary" aria-live="off"></div>
 
-      <!-- Sin entrenamiento -->
-      <div id="train-idle">
-        <button id="btn-train" class="primary wide big">▶ Empezar de cero</button>
-        <button id="btn-resume" class="wide">↻ Continuar desde los campeones</button>
+      <div id="train-idle" class="stack">
+        <button id="btn-train" class="btn primary lg wide"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Empezar de cero</button>
+        <button id="btn-resume" class="btn wide"><svg class="i" aria-hidden="true"><use href="#i-resume"/></svg>Continuar desde los campeones</button>
       </div>
-      <!-- Entrenando -->
       <div id="train-running" class="row" hidden>
-        <button id="btn-pause" class="big">⏸ Pausar</button>
-        <button id="btn-stop" class="big">⏹ Terminar</button>
+        <button id="btn-pause" class="btn lg"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg><span>Pausar</span></button>
+        <button id="btn-stop" class="btn lg"><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg>Terminar</button>
       </div>
-      <div class="speed-row"><span>Velocidad</span><div class="speeds"></div></div>
+      <div class="field-inline"><span class="label">Velocidad</span><div class="speeds seg-flat" role="group" aria-label="Velocidad de la simulación"></div></div>
 
       <h3>Estilo de evolución</h3>
-      <div id="lab-presets" class="presets"></div>
+      <div id="lab-presets" class="presets seg-flat" role="group" aria-label="Estilo de evolución"></div>
       <p id="lab-preset-help" class="hint"></p>
 
       <h3>Progreso</h3>
-      <canvas id="chart" width="600" height="300"></canvas>
-      <p class="hint legend"><i class="sw best"></i> mejor <i class="sw mean"></i> promedio · arriba de 1 = completaron la vuelta (más alto = más rápido)</p>
+      <canvas id="chart" class="chart" width="600" height="300" aria-label="Gráfica de fitness por generación"></canvas>
+      <p class="hint legend"><i class="sw best"></i>mejor <i class="sw mean"></i>promedio · arriba de 1 = completaron la vuelta (más alto = más rápido)</p>
       <ul id="changes" class="changes"></ul>
 
       <details class="fold" id="stats-box" open>
-        <summary>📊 Estadísticas del coche</summary>
+        <summary><svg class="i" aria-hidden="true"><use href="#i-bars"/></svg>Estadísticas del coche<svg class="i chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
         <p class="hint">Cada coche reparte <b>100 puntos</b> entre 5 estadísticas (máx. 60 cada una). Los hijos
           heredan una mezcla de las de sus padres y luego mutan. Elige cuánto muta cada una.</p>
         <div id="stats-rows"></div>
-        <p class="hint legend"><i class="sw bar"></i> promedio del 10% mejor · <i class="sw tick"></i> líder actual</p>
-        <label>Al empezar de cero, las estadísticas son
+        <p class="hint legend"><i class="sw bar"></i>promedio del 10% mejor · <i class="sw tick"></i>líder actual</p>
+        <label class="field">Al empezar de cero, las estadísticas son
           <select id="stats-init">
             <option value="random">al azar (cada coche distinto)</option>
             <option value="equal">iguales (20 puntos cada una)</option>
           </select>
         </label>
-        <canvas id="stats-chart" width="600" height="260"></canvas>
+        <canvas id="stats-chart" class="chart" width="600" height="260" aria-label="Gráfica de estadísticas por generación"></canvas>
         <p class="hint">Cómo cambia el promedio del 10% mejor en cada generación.</p>
       </details>
 
       <details class="fold">
-        <summary>🗺️ Pistas de entrenamiento <span id="tracks-count" class="count"></span></summary>
+        <summary><svg class="i" aria-hidden="true"><use href="#i-map"/></svg>Pistas de entrenamiento <span id="tracks-count" class="count"></span><svg class="i chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
         <p class="hint">Cada generación corre en la siguiente pista marcada, en orden. Se aplica al empezar.</p>
         <div id="train-tracks" class="checklist"></div>
       </details>
 
       <details class="fold" id="lab">
-        <summary>🧬 Ajustes avanzados</summary>
+        <summary><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>Ajustes avanzados<svg class="i chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
         <p class="hint">Los cambios se aplican al crear la <b>siguiente generación</b>. Cada cambio queda marcado en la gráfica.</p>
         <div id="lab-controls"></div>
         <div id="lab-status" class="lab-status"></div>
         <div class="row">
-          <button id="btn-next">⏭ Saltar generación</button>
-          <button id="btn-champions">💾 Guardar campeones ya</button>
+          <button id="btn-next" class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-skip"/></svg>Saltar generación</button>
+          <button id="btn-champions" class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-save"/></svg>Guardar campeones</button>
         </div>
       </details>
 
       <details class="fold">
-        <summary>🏁 Récords y campeones</summary>
+        <summary><svg class="i" aria-hidden="true"><use href="#i-flag"/></svg>Récords y campeones<svg class="i chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
         <table id="records" class="table"></table>
         <div id="champions-result"></div>
       </details>
@@ -108,27 +147,37 @@
 
     <!-- CAMPEONES -->
     <section data-panel="watch" hidden>
-      <h2>Ver a los campeones</h2>
+      <h2>Campeones</h2>
       <p class="hint">Si estabas entrenando, el entrenamiento termina y los campeones se guardan solos. Lo retomas con «Continuar desde los campeones».</p>
-      <select id="watch-track"></select>
-      <div class="row"><button id="btn-watch" class="primary">Ver carrera</button><button class="stop">Detener</button></div>
-      <div class="speeds"></div>
-      <div id="racers"></div>
+      <label class="field">Pista
+        <select id="watch-track"></select>
+      </label>
+      <div class="row">
+        <button id="btn-watch" class="btn primary"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>Ver carrera</button>
+        <button class="btn stop"><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg>Detener</button>
+      </div>
+      <div class="field-inline"><span class="label">Velocidad</span><div class="speeds seg-flat" role="group" aria-label="Velocidad de la simulación"></div></div>
+      <div id="racers" class="card list"></div>
       <h3>Evaluación en pistas no vistas</h3>
       <p class="hint">Corre a los campeones guardados en las pistas de la carpeta <code>test/</code>, que nunca usaron para entrenar.</p>
-      <button id="btn-evaluate" class="primary wide">Evaluar en pistas de prueba</button>
+      <button id="btn-evaluate" class="btn primary wide"><svg class="i" aria-hidden="true"><use href="#i-test"/></svg>Evaluar en pistas de prueba</button>
       <div id="test-result"></div>
     </section>
 
     <!-- MANEJAR -->
     <section data-panel="manual" hidden>
       <h2>Maneja tú</h2>
-      <select id="manual-track"></select>
+      <label class="field">Pista
+        <select id="manual-track"></select>
+      </label>
       <p class="hint">Si estabas entrenando, el entrenamiento termina (los campeones se guardan solos).</p>
-      <div class="row"><button id="btn-manual" class="primary">Empezar</button><button class="stop">Detener</button></div>
-      <p id="manual-status" class="status"></p>
-      <p class="hint">Flechas para manejar · <b>R</b> para reiniciar. A la derecha ves lo mismo que ve la IA: lo que mide cada sensor.</p>
-      <dl id="manual-sensors" class="stats"></dl>
+      <div class="row">
+        <button id="btn-manual" class="btn primary"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Empezar</button>
+        <button class="btn stop"><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg>Detener</button>
+      </div>
+      <p id="manual-status" class="status" role="status"></p>
+      <p class="hint"><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> para manejar · <kbd>R</kbd> para reiniciar. Abajo ves lo mismo que ve la IA: lo que mide cada sensor.</p>
+      <dl id="manual-sensors" class="card stats"></dl>
     </section>
 
     <!-- EDITOR -->
@@ -136,35 +185,35 @@
       <h2>Editor de pistas</h2>
       <p class="hint">
         <b>Clic</b> en el pasto: agrega un punto (si es cerca de la línea, lo inserta ahí) ·
-        <b>arrastra</b> para mover · <b>clic derecho</b> borra · <b>Ctrl+Z</b> deshace.
+        <b>arrastra</b> para mover · <b>clic derecho</b> borra · <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace.
         El punto rojo es la meta y la flecha marca el sentido.
       </p>
-      <label>Cargar pista existente
-        <span class="row"><select id="ed-load"></select><button id="ed-load-btn">Cargar</button></span>
+      <label class="field">Cargar pista existente
+        <span class="row tight"><select id="ed-load"></select><button id="ed-load-btn" class="btn"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Cargar</button></span>
       </label>
-      <label>Nombre <input id="ed-name" value="Mi pista"></label>
-      <label>Carpeta
+      <label class="field">Nombre <input id="ed-name" value="Mi pista"></label>
+      <label class="field">Carpeta
         <select id="ed-split">
           <option value="custom">custom (mis pistas)</option>
           <option value="train">train (entrenamiento)</option>
           <option value="test">test (prueba)</option>
         </select>
       </label>
-      <label>Ancho: <span id="ed-width-val">60</span> px <input type="range" id="ed-width" min="40" max="100" value="60"></label>
+      <label class="field">Ancho: <span id="ed-width-val" class="mono">60</span> px <input type="range" id="ed-width" min="40" max="100" value="60"></label>
       <div class="row">
-        <button id="ed-reverse">Invertir sentido</button>
-        <button id="ed-undo">Deshacer</button>
-        <button id="ed-clear">Limpiar</button>
+        <button id="ed-reverse" class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg>Invertir</button>
+        <button id="ed-undo" class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg>Deshacer</button>
+        <button id="ed-clear" class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-eraser"/></svg>Limpiar</button>
       </div>
-      <ul id="ed-problems"></ul>
+      <ul id="ed-problems" aria-live="polite"></ul>
       <label class="check"><input type="checkbox" id="ed-overwrite"> Sobrescribir si ya existe</label>
-      <button id="ed-save" class="primary wide">Guardar pista</button>
-      <button id="ed-delete" class="danger wide">Borrar la pista seleccionada arriba</button>
+      <button id="ed-save" class="btn primary wide"><svg class="i" aria-hidden="true"><use href="#i-save"/></svg>Guardar pista</button>
+      <button id="ed-delete" class="btn danger wide"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Borrar la pista seleccionada arriba</button>
     </section>
 
     <details id="net-box" class="fold" hidden>
-      <summary>🧠 Red neuronal del líder</summary>
-      <canvas id="net" width="600" height="440"></canvas>
+      <summary><svg class="i" aria-hidden="true"><use href="#i-network"/></svg>Red neuronal del líder<svg class="i chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+      <canvas id="net" class="chart" width="600" height="440" aria-label="Red neuronal del coche líder"></canvas>
     </details>
   </aside>
 </main>

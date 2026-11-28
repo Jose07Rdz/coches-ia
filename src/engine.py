@@ -239,7 +239,8 @@ class Engine:
         tracks = [load_track(k) for k in keys] if keys else [Track.load(p) for p in list_tracks("test")]
 
         def job():
-            return {"kind": "test", **results_table(*evaluate(champions, tracks), tracks)}
+            return {"kind": "test", **results_table(*evaluate(champions, tracks), tracks,
+                                                     brains=champions)}
         self._background("Evaluando campeones en pistas que nunca vieron...", job)
 
     def _background(self, label, fn, queue=False):
@@ -351,6 +352,7 @@ class Engine:
                 "sensor_angles": config.SENSOR_ANGLES_DEG, "sensor_length": config.SENSOR_LENGTH,
                 "leader_progress": round(float(sim.progress()[leader]), 3),
                 "leader_speed": round(float(cars.speed[leader]), 2),
+                "leader_stats": np.round(cars.points[leader], 1).tolist(),
             })
             if sim.brains is not None:
                 brain = sim.brains[leader]
@@ -372,6 +374,7 @@ class Engine:
                 progress = sim.progress()
                 snap["racers"] = [{
                     "name": name, "color": CHAMPION_COLORS[i % len(CHAMPION_COLORS)],
+                    "stats": np.round(cars.points[i], 1).tolist(),
                     "state": int(state[i]), "progress": round(float(progress[i]), 3),
                     "lap": round(float(sim.lap_frames[i] / config.FPS), 2) if sim.finished[i] else None,
                     "last": self.watch_last[i],

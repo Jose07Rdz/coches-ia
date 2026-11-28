@@ -2,9 +2,10 @@
 
 Cada ajuste tiene límites: lo que llegue fuera de rango se recorta, y una opción desconocida se ignora.
 """
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import config
+from src import stats
 
 SELECTIONS = ("tournament", "roulette", "top")
 CROSSOVERS = ("uniform", "neuron", "average", "none")
@@ -39,7 +40,12 @@ DESCRIBE = {
     "mutation_type": ("tipo de mutación", {"gauss": "empujón", "reset": "reinicio"}.get),
     "adaptive": ("adaptativa", lambda v: "sí" if v else "no"),
     "immigrants": ("inmigrantes", _pct),
+    "stats_init": ("estadísticas iniciales", {"random": "al azar", "equal": "iguales"}.get),
 }
+STATS_INITS = ("random", "equal")
+CHOICES["stats_init"] = STATS_INITS
+# Ajustes de las estadísticas: no forman parte de los presets (un preset no te los cambia)
+STATS_FIELDS = ("stat_modes", "stats_init")
 
 
 @dataclass
@@ -56,6 +62,9 @@ class GeneticSettings:
     mutation_type: str = "gauss"
     adaptive: bool = False
     immigrants: float = 0.0
+    # Estadísticas del coche (src/stats.py)
+    stats_init: str = "random"                  # cómo empiezan: "random" o "equal" (20 c/u)
+    stat_modes: dict = field(default_factory=stats.default_modes)   # cómo muta cada una
 
     def to_dict(self):
         return asdict(self)
@@ -65,6 +74,14 @@ class GeneticSettings:
         changes = []
         for key, value in (values or {}).items():
             if not hasattr(self, key):
+                continue
+            if key == "stat_modes":
+                for stat, mode in (value or {}).items():
+                    old = self.stat_modes.get(stat)
+                    if stat in stats.KEYS and mode in stats.MODES and mode != old:
+                        self.stat_modes = {**self.stat_modes, stat: mode}
+                        changes.append(f"{stats.NAMES[stat].lower()} {stats.MODE_NAMES[old]} → "
+                                       f"{stats.MODE_NAMES[mode]}")
                 continue
             if key in LIMITS:
                 lo, hi, kind = LIMITS[key]
@@ -114,3 +131,6 @@ PRESETS = {
                    "immigrants": 0.25},
     },
 }
+for _preset in PRESETS.values():
+    for _key in STATS_FIELDS:
+        _preset["values"].pop(_key, None)

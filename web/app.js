@@ -236,12 +236,13 @@ function onFrame(f) {
 
   if (f.settings) renderLab(f);
   renderTrainSummary(f);
+  renderStats(f);
   if (f.mode === "watch") renderRacers(f.racers);
   if (f.mode === "manual") renderManual(f);
 
   if (f.history_version !== historyVersion) {
     historyVersion = f.history_version;
-    fetch("/api/history").then((r) => r.json()).then((rows) => { historyRows = rows; drawChart(); renderRecords(); });
+    fetch("/api/history").then((r) => r.json()).then((rows) => { historyRows = rows; drawChart(); drawStatsChart(); });
   }
   if (f.results_version !== resultsVersion) {
     const first = resultsVersion === -1;
@@ -300,7 +301,7 @@ function renderRacers(racers) {
       : `${Math.round(r.progress * 100)}%`;
     const last = r.last == null ? "" : ` · antes: ${typeof r.last === "number" ? r.last.toFixed(2) + " s" : r.last}`;
     return `<div class="racer"><span class="dot" style="background:${r.color}"></span>
-      <span class="name">${r.name}</span><span class="val">${now}${last}</span></div>`;
+      <span class="name">${r.name}</span>${miniStats(r.stats)}<span class="val">${now}${last}</span></div>`;
   }).join("");
 }
 
@@ -630,6 +631,89 @@ async function loadPresets() {
   refreshLab();
 }
 
+// ------------------------------------------------------------------ estadísticas del coche
+
+const STAT_COLORS = ["#ff5d6c", "#ffd23f", "#4cc9f0", "#3ddc97", "#c77dff"];
+const MODE_LABELS = { locked: "🔒 Bloqueada", low: "Poca", normal: "Normal", high: "Mucha", random: "🎲 Al azar" };
+let statsMeta = null, statsLockUntil = 0;
+
+async function loadStatsMeta() {
+  statsMeta = await (await fetch("/api/stats-meta")).json();
+  $("#stats-rows").innerHTML = statsMeta.keys.map((k, i) => `
+    <div class="stat-row" data-stat="${k}">
+      <div class="head"><span class="name"><i class="dot" style="background:${STAT_COLORS[i]}"></i>${statsMeta.names[k]}</span>
+        <span class="num"></span></div>
+      <div class="body">
+        <div class="track"><div class="fill" style="background:${STAT_COLORS[i]};width:0"></div><div class="tick" hidden></div></div>
+        <select title="Cuánto muta esta estadística en cada hijo">
+          ${statsMeta.modes.map((m) => `<option value="${m}">${MODE_LABELS[m]}</option>`).join("")}
+        </select>
+      </div>
+    </div>`).join("");
+  $$("#stats-rows select").forEach((sel) => sel.addEventListener("change", () => {
+    statsLockUntil = Date.now() + 600;
+    send("settings", { values: { stat_modes: { [sel.closest(".stat-row").dataset.stat]: sel.value } } });
+  }));
+  $("#stats-init").addEventListener("change", () => {
+    statsLockUntil = Date.now() + 600;
+    send("settings", { values: { stats_init: $("#stats-init").value } });
+  });
+  drawStatsChart();
+}
+
+function renderStats(f) {
+  if (!statsMeta || !f.settings) return;
+  const max = statsMeta.max;
+  const last = historyRows.length ? historyRows[historyRows.length - 1].stats_top : null;
+  const leader = f.mode === "train" ? f.leader_stats : null;
+  statsMeta.keys.forEach((k, i) => {
+    const row = $(`.stat-row[data-stat="${k}"]`);
+    const avg = last ? last[i] : null;
+    row.querySelector(".fill").style.width = avg == null ? "0" : `${(avg / max) * 100}%`;
+    const tick = row.querySelector(".tick");
+    tick.hidden = !leader;
+    if (leader) tick.style.left = `calc(${(leader[i] / max) * 100}% - 1px)`;
+    row.querySelector(".num").textContent =
+      (avg == null ? "" : `prom. ${avg.toFixed(0)}`) + (leader ? ` · líder ${leader[i].toFixed(0)}` : "");
+    const sel = row.querySelector("select");
+    if (Date.now() > statsLockUntil && document.activeElement !== sel) sel.value = f.settings.stat_modes[k];
+  });
+  if (Date.now() > statsLockUntil && document.activeElement !== $("#stats-init")) {
+    $("#stats-init").value = f.settings.stats_init;
+  }
+}
+
+function drawStatsChart() {
+  const c = $("#stats-chart"), g = c.getContext("2d");
+  if (!statsMeta) return;
+  g.clearRect(0, 0, c.width, c.height);
+  const pad = 44, w = c.width - pad - 10, h = c.height - 58, max = statsMeta.max;
+  const y = (v) => 12 + h - (v / max) * h;
+  g.font = "22px system-ui"; g.fillStyle = "#9097a6"; g.strokeStyle = "#333846"; g.lineWidth = 1;
+  for (const v of [0, 20, 40, 60]) {
+    g.beginPath(); g.moveTo(pad, y(v)); g.lineTo(pad + w, y(v)); g.stroke();
+    g.fillText(v, 6, y(v) + 5);
+  }
+  const rows = historyRows.filter((r) => r.stats_top);
+  if (!rows.length) { g.fillText("Aún no hay generaciones", pad + 20, c.height / 2); return; }
+  const n = rows.length, x = (i) => pad + (n === 1 ? w / 2 : (i * w) / (n - 1));
+  statsMeta.keys.forEach((k, s) => {
+    g.strokeStyle = STAT_COLORS[s]; g.lineWidth = 4; g.beginPath();
+    rows.forEach((r, i) => (i ? g.lineTo(x(i), y(r.stats_top[s])) : g.moveTo(x(i), y(r.stats_top[s]))));
+    g.stroke();
+  });
+  // leyenda: solo los colores (los nombres están en las filas de arriba)
+  g.fillStyle = "#9097a6";
+  g.fillText(`gen ${rows[0].gen} → ${rows[n - 1].gen}`, pad, c.height - 12);
+}
+
+function miniStats(points) {
+  if (!points || !statsMeta) return "";
+  return `<span class="mini-stats" title="${statsMeta.keys.map((k, i) => `${statsMeta.names[k]}: ${points[i].toFixed(0)}`).join(" · ")}">` +
+    points.map((p, i) => `<i style="height:${Math.max(1, (p / statsMeta.max) * 16)}px;background:${STAT_COLORS[i]}"></i>`).join("") +
+    "</span>";
+}
+
 // ------------------------------------------------------------------ controles
 
 $$("#tabs button").forEach((b) => (b.onclick = () => {
@@ -742,6 +826,7 @@ function loop() {
 buildLab();
 applyView();
 loadPresets();
+loadStatsMeta();
 loadTracks();
 connect();
 drawChart();

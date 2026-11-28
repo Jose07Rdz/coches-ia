@@ -66,6 +66,22 @@
       <p class="hint legend"><i class="sw best"></i> mejor <i class="sw mean"></i> promedio · arriba de 1 = completaron la vuelta (más alto = más rápido)</p>
       <ul id="changes" class="changes"></ul>
 
+      <details class="fold" id="stats-box" open>
+        <summary>📊 Estadísticas del coche</summary>
+        <p class="hint">Cada coche reparte <b>100 puntos</b> entre 5 estadísticas (máx. 60 cada una). Los hijos
+          heredan una mezcla de las de sus padres y luego mutan. Elige cuánto muta cada una.</p>
+        <div id="stats-rows"></div>
+        <p class="hint legend"><i class="sw bar"></i> promedio del 10% mejor · <i class="sw tick"></i> líder actual</p>
+        <label>Al empezar de cero, las estadísticas son
+          <select id="stats-init">
+            <option value="random">al azar (cada coche distinto)</option>
+            <option value="equal">iguales (20 puntos cada una)</option>
+          </select>
+        </label>
+        <canvas id="stats-chart" width="600" height="260"></canvas>
+        <p class="hint">Cómo cambia el promedio del 10% mejor en cada generación.</p>
+      </details>
+
       <details class="fold">
         <summary>🗺️ Pistas de entrenamiento <span id="tracks-count" class="count"></span></summary>
         <p class="hint">Cada generación corre en la siguiente pista marcada, en orden. Se aplica al empezar.</p>

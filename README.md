@@ -26,6 +26,21 @@ aprender a *manejar*. Al final se prueba a los mejores en **circuitos que nunca 
   los 5 con mejor promedio (los más "todoterreno"). En la web se guardan **solos**: al terminar,
   cada 20 generaciones y antes de ir a Campeones o Manejar.
 
+## 📊 Estadísticas del coche
+
+Además de su cerebro, cada coche tiene un "cuerpo" que también evoluciona: reparte **100 puntos**
+(máximo 60 por estadística) entre **Velocidad**, **Aceleración**, **Frenos**, **Agarre** (qué tan
+cerrado gira) y **Visión** (alcance de los sensores). Con 20 en cada una es el coche clásico.
+
+- La primera generación empieza con estadísticas **al azar** (o iguales, si lo prefieres).
+- Los hijos heredan una **mezcla** de las de sus padres y luego **mutan**.
+- Para cada estadística eliges cómo muta: 🔒 bloqueada, poca, normal, mucha o 🎲 al azar.
+- La web muestra el promedio del 10% mejor, la ficha del líder, una gráfica por generación y
+  las mini-barras de cada campeón.
+
+Dato curioso: sin restricciones, la evolución suele inventar coches con **mucho agarre y
+velocidad, y casi sin frenos ni visión**: en vez de frenar, giran muy cerrado.
+
 ## 🧬 Laboratorio genético
 
 En la pestaña **Entrenar** puedes cambiar cómo evoluciona la población, incluso en pleno
@@ -114,6 +129,7 @@ src/car.py         física, sensores y choques de todos los coches a la vez
 src/brain.py       red neuronal en numpy (forward, mutar, cruzar, guardar)
 src/evolution.py   algoritmo genético (selección, cruce, mutación, adaptativa)
 src/genetics.py    ajustes del laboratorio genético y presets
+src/stats.py       estadísticas del coche: presupuesto, física, herencia y mutación
 src/simulation.py  una carrera: checkpoints, vueltas, fitness
 src/trainer.py     generaciones rotando pistas, campeones y evaluación
 src/engine.py      motor de la web: corre la simulación en un hilo

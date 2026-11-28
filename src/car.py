@@ -3,15 +3,19 @@
 Una sola clase guarda a TODOS los coches en arrays (x, y, ángulo, velocidad...).
 Así podemos mover y medir 100 coches a la vez con numpy.
 Los métodos reciben `idx`: los índices de los coches a procesar (normalmente los vivos).
+
+Cada coche tiene sus propias estadísticas (ver src/stats.py): velocidad máxima, aceleración,
+frenos, agarre y alcance de visión. Sin estadísticas, todos son el coche "clásico".
 """
 import numpy as np
 
 import config
+from src import stats as st
 from src.geometry import ray_distances, segments_cross_any
 
 
 class Cars:
-    def __init__(self, n, start_pos, start_angle):
+    def __init__(self, n, start_pos, start_angle, points=None):
         self.n = n
         self.x = np.full(n, float(start_pos[0]))
         self.y = np.full(n, float(start_pos[1]))
@@ -19,6 +23,10 @@ class Cars:
         self.speed = np.zeros(n)
         self.alive = np.ones(n, dtype=bool)
         self.sensor_angles = np.radians(config.SENSOR_ANGLES_DEG)
+        self.points = np.full((n, st.N), st.DEFAULT) if points is None else np.asarray(points, float)
+        ph = st.physics(self.points)
+        self.max_speed, self.accel, self.brake = ph["max_speed"], ph["accel"], ph["brake"]
+        self.turn_rate, self.sensor_length = ph["turn_rate"], ph["sensor_length"]
 
     def positions(self, idx):
         return np.column_stack([self.x[idx], self.y[idx]])
@@ -29,12 +37,15 @@ class Cars:
         return np.stack([np.cos(a), np.sin(a)], axis=-1)
 
     def read_sensors(self, track, idx):
-        """Distancia (en px) hasta la pared en cada dirección: (len(idx), n_sensores)."""
+        """Distancia (en px) hasta la pared en cada dirección: (len(idx), n_sensores).
+
+        Cada coche ve hasta donde le alcanza su visión.
+        """
         dirs = self.sensor_dirs(idx)
         k, s, _ = dirs.shape
         origins = np.repeat(self.positions(idx), s, axis=0)
-        d = ray_distances(origins, dirs.reshape(-1, 2), track.wall_a, track.wall_b,
-                          config.SENSOR_LENGTH)
+        reach = np.repeat(self.sensor_length[idx], s)
+        d = ray_distances(origins, dirs.reshape(-1, 2), track.wall_a, track.wall_b, reach)
         return d.reshape(k, s)
 
     def move(self, idx, steer, throttle):
@@ -42,11 +53,11 @@ class Cars:
         steer = np.clip(steer, -1, 1)
         throttle = np.clip(throttle, -1, 1)
         v = self.speed[idx]
-        v = v + np.where(throttle > 0, throttle * config.ACCELERATION, throttle * config.BRAKE)
-        v = np.clip(v * (1 - config.DRAG), 0, config.MAX_SPEED)
+        v = v + np.where(throttle > 0, throttle * self.accel[idx], throttle * self.brake[idx])
+        v = np.clip(v * (1 - config.DRAG), 0, self.max_speed[idx])
         # Solo se puede girar si el coche se mueve (como un coche de verdad)
         grip = np.minimum(1.0, v / 2.0)
-        self.angle[idx] += steer * np.radians(config.TURN_RATE_DEG) * grip
+        self.angle[idx] += steer * self.turn_rate[idx] * grip
         self.speed[idx] = v
         self.x[idx] += np.cos(self.angle[idx]) * v
         self.y[idx] += np.sin(self.angle[idx]) * v

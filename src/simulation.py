@@ -16,7 +16,8 @@ class Simulation:
         self.track = track
         self.brains = brains
         n = len(brains) if brains is not None else n_cars
-        self.cars = Cars(n, track.start_pos, track.start_angle)
+        points = np.array([b.stats for b in brains]) if brains is not None else None
+        self.cars = Cars(n, track.start_pos, track.start_angle, points)
         self.next_cp = np.ones(n, dtype=int)       # el checkpoint 0 es la meta
         self.cp_passed = np.zeros(n, dtype=int)
         self.since_cp = np.zeros(n, dtype=int)     # frames desde el último checkpoint
@@ -31,7 +32,11 @@ class Simulation:
         return not self.cars.alive.any() or self.frame >= config.MAX_FRAMES
 
     def inputs(self, idx):
-        """Lo que 've' la red: sensores (0 = pared pegada, 1 = libre) + velocidad."""
+        """Lo que 've' la red: sensores + velocidad.
+
+        Los sensores se miden en unidades de 200 px (0 = pared pegada, 1 = a 200 px): un coche
+        con mucha visión puede ver valores mayores que 1, uno con poca nunca llega a 1.
+        """
         return np.column_stack([self.sensors[idx], self.cars.speed[idx] / config.MAX_SPEED])
 
     def step(self, controls=None):

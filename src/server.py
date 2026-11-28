@@ -18,6 +18,7 @@ from aiohttp import WSMsgType, web
 
 import config
 from src.engine import Engine, all_tracks, load_track, save_track, track_path
+from src import stats
 from src.genetics import PRESETS
 from src.track import Track
 
@@ -103,6 +104,15 @@ COMMANDS = {
 }
 
 
+async def stats_meta(_request):
+    """Nombres de las estadísticas y de los modos de mutación (para la web)."""
+    return web.json_response({
+        "keys": list(stats.KEYS), "names": stats.NAMES, "modes": list(stats.MODES),
+        "mode_names": stats.MODE_NAMES, "budget": stats.BUDGET, "max": stats.MAX_POINTS,
+        "default": stats.DEFAULT,
+    })
+
+
 async def presets(_request):
     return web.json_response({k: {"label": v["label"], "help": v["help"], "values": v["values"]}
                               for k, v in PRESETS.items()})
@@ -144,6 +154,7 @@ def make_app():
         web.get("/api/history", history),
         web.get("/api/results", results),
         web.get("/api/presets", presets),
+        web.get("/api/stats-meta", stats_meta),
         web.get("/ws", ws_handler),
         web.static("/static", WEB_DIR),
     ])

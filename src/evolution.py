@@ -11,6 +11,7 @@ Todo se controla con GeneticSettings (ver src/genetics.py), que se puede cambiar
 import numpy as np
 
 import config
+from src import stats
 from src.brain import Brain
 from src.genetics import GeneticSettings
 
@@ -21,20 +22,27 @@ MAX_ADAPTIVE_STRENGTH = 1.5  # ...ni con un empujón más fuerte que esto (salvo
 
 
 class Population:
-    def __init__(self, size=config.POPULATION, seed_brains=None, rng=None):
+    def __init__(self, size=config.POPULATION, seed_brains=None, rng=None, settings=None):
         self.rng = rng or np.random.default_rng(config.SEED)
+        s = settings or GeneticSettings()
         if seed_brains:
             # Continuar desde cerebros guardados: ellos + variaciones de ellos
             self.brains = [b.copy() for b in seed_brains[:size]]
             while len(self.brains) < size:
                 parent = seed_brains[len(self.brains) % len(seed_brains)]
-                self.brains.append(parent.mutate(rng=self.rng))
+                child = parent.mutate(rng=self.rng)
+                child.stats = stats.mutate(child.stats, s.stat_modes, self.rng)
+                self.brains.append(child)
         else:
-            self.brains = [Brain(rng=self.rng) for _ in range(size)]
+            self.brains = [self._new_brain(s) for _ in range(size)]
         self.generation = 1
         self.boost = 1.0               # multiplicador de la mutación adaptativa
         self.best_by_track = {}        # mejor fitness visto en cada pista (para detectar estancamiento)
         self.last_info = None
+
+    def _new_brain(self, s):
+        """Un coche nuevo: cerebro al azar y estadísticas al azar (o iguales, según el ajuste)."""
+        return Brain(rng=self.rng, stats=stats.initial_stats(self.rng, s.stats_init))
 
     # ----- selección de padres
 
@@ -85,14 +93,20 @@ class Population:
         n_immigrants = min(int(round(s.immigrants * size)), size - n_elite)
 
         new = [self.brains[i].copy() for i in order[:n_elite]]
-        new += [Brain(rng=self.rng) for _ in range(n_immigrants)]
+        new += [self._new_brain(s) for _ in range(n_immigrants)]
         n_crossed = 0
         while len(new) < size:
             parent = self._select(fitness, order, s)
+            child_stats = parent.stats
             if s.crossover != "none" and self.rng.random() < s.crossover_rate:
-                parent = Brain.crossover(parent, self._select(fitness, order, s), self.rng, s.crossover)
+                other = self._select(fitness, order, s)
+                child_stats = stats.blend(parent.stats, other.stats, self.rng)
+                parent = Brain.crossover(parent, other, self.rng, s.crossover)
                 n_crossed += 1
-            new.append(parent.mutate(rate, strength, self.rng, s.mutation_type))
+            child = parent.mutate(rate, strength, self.rng, s.mutation_type)
+            # Las estadísticas se heredan (mezcla de los padres) y mutan según su modo
+            child.stats = stats.mutate(child_stats, s.stat_modes, self.rng)
+            new.append(child)
 
         self.brains = new
         self.generation += 1

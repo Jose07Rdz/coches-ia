@@ -10,12 +10,15 @@ Cada capa hace:  salida = tanh(entrada · W + b)
 import numpy as np
 
 import config
+from src import stats as st
 
 _default_rng = np.random.default_rng()
 
 
 class Brain:
-    def __init__(self, layers=None, weights=None, biases=None, rng=None):
+    """El "genoma" de un coche: su red neuronal + sus estadísticas físicas (src/stats.py)."""
+
+    def __init__(self, layers=None, weights=None, biases=None, rng=None, stats=None):
         self.layers = list(layers or config.LAYERS)
         rng = rng or _default_rng
         if weights is None:
@@ -24,6 +27,8 @@ class Brain:
             biases = [rng.normal(0, 1, n_out) for _, n_out in pairs]
         self.weights = weights
         self.biases = biases
+        # Puntos de cada estadística; por defecto, el coche clásico (20 en cada una)
+        self.stats = np.full(st.N, st.DEFAULT) if stats is None else np.array(stats, dtype=float)
         self.activations = []   # valores de cada capa en la última llamada (para dibujar)
 
     def forward(self, x):
@@ -35,7 +40,8 @@ class Brain:
         return a
 
     def copy(self):
-        return Brain(self.layers, [w.copy() for w in self.weights], [b.copy() for b in self.biases])
+        return Brain(self.layers, [w.copy() for w in self.weights], [b.copy() for b in self.biases],
+                     stats=self.stats.copy())
 
     def mutate(self, rate=config.MUTATION_RATE, strength=config.MUTATION_STRENGTH, rng=None,
                kind="gauss"):
@@ -83,11 +89,13 @@ class Brain:
     def save(self, path):
         arrays = {f"w{i}": w for i, w in enumerate(self.weights)}
         arrays.update({f"b{i}": b for i, b in enumerate(self.biases)})
-        np.savez(path, layers=np.array(self.layers), **arrays)
+        np.savez(path, layers=np.array(self.layers), stats=self.stats, **arrays)
 
     @classmethod
     def load(cls, path):
         data = np.load(path)
         layers = data["layers"].tolist()
         n = len(layers) - 1
-        return cls(layers, [data[f"w{i}"] for i in range(n)], [data[f"b{i}"] for i in range(n)])
+        stats = data["stats"] if "stats" in data.files else None   # archivos viejos: coche clásico
+        return cls(layers, [data[f"w{i}"] for i in range(n)], [data[f"b{i}"] for i in range(n)],
+                   stats=stats)

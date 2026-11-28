@@ -54,8 +54,11 @@ def load_champions():
     return [Brain.load(f) for f in files]
 
 
-def results_table(fit, prog, lap, tracks, names=None):
-    """Resultados como lista de filas (para mostrar en consola o en la web)."""
+def results_table(fit, prog, lap, tracks, names=None, brains=None):
+    """Resultados como lista de filas (para mostrar en consola o en la web).
+
+    Con `brains`, cada fila incluye también las estadísticas de ese coche.
+    """
     names = names or [f"Campeon {i + 1}" for i in range(len(fit))]
     rows = []
     for i, name in enumerate(names):
@@ -63,9 +66,12 @@ def results_table(fit, prog, lap, tracks, names=None):
         for j in range(len(tracks)):
             cells.append({"lap": None if np.isnan(lap[i, j]) else round(float(lap[i, j]), 2),
                           "progress": round(float(prog[i, j]), 3)})
-        rows.append({"name": name, "cells": cells,
-                     "completed": int(np.sum(~np.isnan(lap[i]))),
-                     "score": round(float(fit[i].mean()), 3)})
+        row = {"name": name, "cells": cells,
+               "completed": int(np.sum(~np.isnan(lap[i]))),
+               "score": round(float(fit[i].mean()), 3)}
+        if brains is not None:
+            row["stats"] = np.round(brains[i].stats, 1).tolist()
+        rows.append(row)
     return {"tracks": [t.name for t in tracks], "rows": rows}
 
 
@@ -89,7 +95,8 @@ class Trainer:
         self.settings = settings or GeneticSettings()   # se puede cambiar en vivo
         self.pending_changes = []    # cambios de ajustes que se aplicarán en la próxima generación
         champions = load_champions() if resume else []
-        self.population = Population(self.settings.population, seed_brains=champions or None)
+        self.population = Population(self.settings.population, seed_brains=champions or None,
+                                     settings=self.settings)
         self.history = []
         self.records = {}          # nombre de pista -> (mejor vuelta s, generación)
         config.SAVES_DIR.mkdir(exist_ok=True)
@@ -117,6 +124,11 @@ class Trainer:
             self.records[name] = (lap, self.generation)
         stats = {"gen": self.generation, "track": name, "best": float(fit.max()),
                  "mean": float(fit.mean()), "finished": int(sim.finished.sum()), "lap": lap}
+        # Estadísticas promedio: de toda la población y del 10% con mejor fitness
+        points = np.array([b.stats for b in self.population.brains])
+        top = np.argsort(fit)[::-1][:max(1, len(fit) // 10)]
+        stats["stats_mean"] = np.round(points.mean(axis=0), 2).tolist()
+        stats["stats_top"] = np.round(points[top].mean(axis=0), 2).tolist()
         # Los cambios hechos durante esta generación se aplican al crear la siguiente
         stats["changes"], self.pending_changes = self.pending_changes, []
         stats["evolution"] = self.population.evolve(fit, self.settings, name)
@@ -138,12 +150,18 @@ class Trainer:
         fit, prog, lap = evaluate(brains, self.tracks)
         best = np.argsort(fit.mean(axis=1))[::-1][:k]
         champions = [brains[i] for i in best]
-        table = results_table(fit[best], prog[best], lap[best], self.tracks)
+        table = results_table(fit[best], prog[best], lap[best], self.tracks, brains=champions)
         save_champions(champions, {"generation": self.generation, "train": table})
         return {**table, "generation": self.generation}
 
 
 def summary_line(stats):
     lap = f"{stats['lap']:.2f}s" if stats["lap"] else "-"
+    body = ""
+    if "stats_top" in stats:
+        body = " | top10% " + " ".join(f"{k[:3]}{v:3.0f}" for k, v in zip(STAT_SHORT, stats["stats_top"]))
     return (f"Gen {stats['gen']:4d} | {stats['track'][:18]:18} | mejor {stats['best']:.2f} | "
-            f"media {stats['mean']:.2f} | vueltas {stats['finished']:3d} | mejor vuelta {lap}")
+            f"media {stats['mean']:.2f} | vueltas {stats['finished']:3d} | mejor vuelta {lap}{body}")
+
+
+STAT_SHORT = ("Vel", "Acc", "Fre", "Aga", "Vis")

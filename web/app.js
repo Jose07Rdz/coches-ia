@@ -227,7 +227,7 @@ function onFrame(f) {
   if (showNet) drawNetwork(f.brain);
 
   // HUD sobre la pista
-  $("#hud").innerHTML = tab === "editor" || !f.track ? "" :
+  $("#hud").innerHTML = tab === "editor" ? "" : !f.track ? (use3d() ? idleMessage() : "") :
     `<b>${f.track_name}</b> · ${f.time.toFixed(1)} s` +
     (f.mode === "train" ? ` · Gen ${f.train.gen} · vivos ${f.alive}/${f.total}` : "") +
     (f.paused ? " · PAUSA" : "");
@@ -606,6 +606,7 @@ $$("#tabs button").forEach((b) => (b.onclick = () => {
   $$("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
   $$("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== tab));
   if (tab === "editor") edChanged();
+  applyView();
 }));
 
 $$(".speeds").forEach((box) => {
@@ -640,13 +641,68 @@ window.addEventListener("keyup", (e) => {
   if (tab === "manual" && e.key in keys) { keys[e.key] = 0; sendKeys(); }
 });
 
+// ------------------------------------------------------------------ vista 2D / 3D
+
+let view = localStorage.getItem("view") || "2d";
+let view3dMounted = false;
+
+function use3d() { return view === "3d" && tab !== "editor" && window.View3D; }
+
+function applyView() {
+  if (view === "3d" && window.View3D && !view3dMounted) {
+    window.View3D.mount($("#world3d"));
+    view3dMounted = true;
+  }
+  const three = !!use3d();
+  $("#world").hidden = three;
+  $("#world3d").hidden = !three;
+  $("#view-controls").hidden = tab === "editor";
+  $("#cam-toggle").hidden = view !== "3d";
+  $$("#view-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  const cam = window.View3D ? window.View3D.cameraMode : localStorage.getItem("cam3d") || "tv";
+  $$("#cam-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.cam === cam));
+  if (three) window.View3D.resize();
+}
+
+$("#view-toggle").onclick = (e) => {
+  const v = e.target.dataset.view;
+  if (!v) return;
+  if (v === "3d" && !window.View3D) {
+    toast(window.view3dFailed ? "No se pudo cargar el 3D (necesita internet para descargar Three.js)" : "Cargando el 3D...", !!window.view3dFailed);
+    if (window.view3dFailed) return;
+  }
+  view = v;
+  localStorage.setItem("view", v);
+  applyView();
+};
+$("#cam-toggle").onclick = (e) => {
+  if (!e.target.dataset.cam || !window.View3D) return;
+  window.View3D.setCamera(e.target.dataset.cam);
+  applyView();
+};
+window.addEventListener("view3d-ready", applyView);
+setTimeout(() => {   // sin internet: volvemos a 2D
+  if (view === "3d" && !window.View3D) {
+    view = "2d"; applyView();
+    toast("No se pudo cargar el 3D (necesita internet). Usando 2D.", true);
+  }
+}, 8000);
+
+function draw3d() {
+  const layer = frame && frame.track ? trackLayer(frame.track) : null;
+  window.View3D.update(frame, layer ? layer.geo : null);
+}
+
 // ------------------------------------------------------------------ arranque
 
 function loop() {
-  if (tab === "editor") drawEditor(); else drawRace();
+  if (tab === "editor") drawEditor();
+  else if (use3d()) draw3d();
+  else drawRace();
   requestAnimationFrame(loop);
 }
 buildLab();
+applyView();
 loadPresets();
 loadTracks();
 connect();

@@ -22,7 +22,20 @@
 <main>
   <div id="stage">
     <canvas id="world" width="1100" height="800"></canvas>
+    <div id="world3d" hidden></div>
     <div id="hud"></div>
+    <div id="view-controls">
+      <div class="seg" id="view-toggle">
+        <button data-view="2d">2D</button>
+        <button data-view="3d">3D</button>
+      </div>
+      <div class="seg" id="cam-toggle" hidden>
+        <button data-cam="tv" title="Cámara alta que sigue al líder">TV</button>
+        <button data-cam="chase" title="Detrás del líder">Persecución</button>
+        <button data-cam="top" title="Vista desde arriba">Cenital</button>
+        <button data-cam="free" title="Arrastra para girar, rueda para zoom, clic derecho para mover">Libre</button>
+      </div>
+    </div>
     <div id="toast" hidden></div>
   </div>
 
@@ -126,6 +139,15 @@
     </section>
   </aside>
 </main>
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+</script>
 <script src="/static/app.js"></script>
+<script type="module" src="/static/view3d.js" onerror="window.view3dFailed = true"></script>
 </body>
 </html>

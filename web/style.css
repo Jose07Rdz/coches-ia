@@ -11,6 +11,7 @@
   --red: #ff5d6c;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -32,13 +33,19 @@ nav button.active { background: var(--panel-2); color: var(--text); border-color
 main { flex: 1; display: flex; min-height: 0; }
 #stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; padding: 12px; min-width: 0; }
 #world { max-width: 100%; max-height: 100%; aspect-ratio: 1100 / 800; border-radius: 8px; background: #22693a; }
+#world3d { position: absolute; inset: 12px; border-radius: 8px; overflow: hidden; }
+#world3d canvas { display: block; }
+#view-controls { position: absolute; top: 22px; right: 22px; display: flex; gap: 8px; z-index: 2; }
+.seg { display: flex; background: rgba(0, 0, 0, .55); border-radius: 7px; padding: 3px; gap: 2px; }
+.seg button { background: transparent; border: 1px solid transparent; padding: 4px 10px; font-size: 12px; color: #cfd3dc; }
+.seg button.active { background: var(--panel-2); border-color: var(--accent); color: var(--accent); }
 #hud {
   position: absolute; top: 22px; left: 22px; padding: 6px 10px; border-radius: 6px;
-  background: rgba(0, 0, 0, .55); font-variant-numeric: tabular-nums; pointer-events: none;
+  background: rgba(0, 0, 0, .55); font-variant-numeric: tabular-nums; pointer-events: none; z-index: 2;
 }
 #hud:empty { display: none; }
 #toast {
-  position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+  position: absolute; z-index: 3; bottom: 24px; left: 50%; transform: translateX(-50%);
   background: var(--panel-2); border: 1px solid var(--line); padding: 8px 14px; border-radius: 6px;
 }
 #toast.error { border-color: var(--red); color: #ffd0d4; }

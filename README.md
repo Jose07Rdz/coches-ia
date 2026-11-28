@@ -79,6 +79,19 @@ Abre **http://localhost:8000** en tu navegador, con 4 pestañas:
 | **Manejar** | Manejas tú con las flechas y ves lo que mide cada sensor. |
 | **Editor de pistas** | Dibujas una pista con clics, la ajustas arrastrando y la guardas. También puedes cargar y modificar las existentes. |
 
+### Vista 3D
+
+Con los botones **2D / 3D** (arriba a la derecha de la pista) cambias a una vista 3D hecha con
+[Three.js](https://threejs.org): pista con pianos y barreras, árboles, sombras y coches 3D. Cámaras:
+
+- **TV:** cámara alta que sigue al líder desde fuera del circuito
+- **Persecución:** detrás del líder
+- **Cenital:** toda la pista desde arriba
+- **Libre:** arrastra para girar, rueda para zoom, clic derecho para mover
+
+Three.js se descarga de internet (CDN) al abrir la página; sin conexión la app sigue en 2D.
+El editor de pistas siempre es 2D.
+
 Sin interfaz (mucho más rápido):
 
 | Comando | Qué hace |
@@ -104,7 +117,7 @@ src/simulation.py  una carrera: checkpoints, vueltas, fitness
 src/trainer.py     generaciones rotando pistas, campeones y evaluación
 src/engine.py      motor de la web: corre la simulación en un hilo
 src/server.py      servidor local (aiohttp) + WebSocket
-web/               la interfaz (HTML, CSS, JavaScript)
+web/               la interfaz (HTML, CSS, JavaScript; view3d.js = vista 3D con Three.js)
 tracks/            pistas: train/, test/, custom/
 saves/             campeones e historial (no se sube a git)
 ```

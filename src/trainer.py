@@ -140,7 +140,7 @@ class Trainer:
         champions = [brains[i] for i in best]
         table = results_table(fit[best], prog[best], lap[best], self.tracks)
         save_champions(champions, {"generation": self.generation, "train": table})
-        return table
+        return {**table, "generation": self.generation}
 
 
 def summary_line(stats):

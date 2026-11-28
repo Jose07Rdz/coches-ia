@@ -77,6 +77,17 @@ def save_track(name, split, width, points, overwrite=False):
     return key, []
 
 
+def _saved_champions_generation():
+    """Generación en la que se guardaron los campeones (None si no hay)."""
+    info = config.CHAMPIONS_DIR / "champions.json"
+    if not load_champions():
+        return None
+    try:
+        return json.loads(info.read_text(encoding="utf-8")).get("generation")
+    except (OSError, ValueError):
+        return 0
+
+
 # ---------------------------------------------------------------- motor
 
 class Engine:
@@ -96,6 +107,10 @@ class Engine:
         self.watch_names = []
         self.watch_last = []
         self.settings = GeneticSettings()     # el laboratorio genético edita este objeto
+        self.last_history = []                # historial del último entrenamiento terminado
+        self._queue = []                      # trabajos en espera (p. ej. "terminar" durante un autoguardado)
+        self._finishing = False
+        self.champions_gen = _saved_champions_generation()
         threading.Thread(target=self._loop, daemon=True).start()
 
     # ----- laboratorio genético
@@ -114,6 +129,10 @@ class Engine:
     # ----- comandos (los llama el servidor)
 
     def start_training(self, keys, resume=False):
+        if self.busy:
+            raise ValueError("Espera a que termine: " + self.busy)
+        if not keys:
+            raise ValueError("Elige al menos una pista de entrenamiento")
         tracks = [load_track(k) for k in keys]
         if resume and not load_champions():
             raise ValueError("No hay campeones guardados para continuar")
@@ -123,10 +142,45 @@ class Engine:
             self.mode, self.paused = "train", False
             self.history_version += 1
 
+    def finish_training(self, then=None):
+        """Termina el entrenamiento guardando antes a los campeones (y luego ejecuta `then`)."""
+        trainer = self.trainer
+        if not trainer:
+            if then:
+                then()
+            return
+        with self.lock:
+            if self._finishing:            # ya se está terminando (doble clic)
+                return
+            self._finishing = True
+            self.paused = True
+        # Si el entrenamiento casi no avanzó, no hay campeones que valga la pena guardar
+        save = trainer.generation > 1
+
+        def job():
+            try:
+                result = None
+                if save:
+                    result = {"kind": "champions", "auto": True, **trainer.select_champions()}
+                with self.lock:
+                    if result:
+                        self.champions_gen = result["generation"]
+                    self.last_history = list(trainer.history)
+                    self.trainer, self.sim, self.mode, self.paused = None, None, "idle", False
+                    self.history_version += 1
+            finally:
+                self._finishing = False
+            if then:
+                then()
+            return result
+        self._background("Guardando a los campeones..." if save else "Terminando...", job, queue=True)
+
     def watch(self, key):
+        if self.mode == "train" and self.trainer:
+            return self.finish_training(then=lambda: self.watch(key))
         champions = load_champions()
         if not champions:
-            raise ValueError("Todavía no hay campeones. Entrena y pulsa 'Guardar campeones'.")
+            raise ValueError("Todavía no hay campeones: entrena un rato primero.")
         track = load_track(key)
         with self.lock:
             self.sim = Simulation(track, champions)
@@ -135,12 +189,16 @@ class Engine:
             self.mode, self.paused = "watch", False
 
     def manual(self, key):
+        if self.mode == "train" and self.trainer:
+            return self.finish_training(then=lambda: self.manual(key))
         track = load_track(key)
         with self.lock:
             self.sim = Simulation(track)
             self.mode, self.paused, self.status = "manual", False, "Usa las flechas"
 
     def stop(self):
+        if self.mode == "train" and self.trainer:
+            return self.finish_training()
         with self.lock:
             self.mode, self.sim = "idle", None
 
@@ -184,20 +242,39 @@ class Engine:
             return {"kind": "test", **results_table(*evaluate(champions, tracks), tracks)}
         self._background("Evaluando campeones en pistas que nunca vieron...", job)
 
-    def _background(self, label, fn):
-        if self.busy:
-            raise ValueError("Espera a que termine: " + self.busy)
-        self.busy = label
+    def _background(self, label, fn, queue=False):
+        """Corre `fn` en otro hilo. Con queue=True, si hay otro trabajo, espera su turno."""
+        with self.lock:
+            if self.busy:
+                if not queue:
+                    raise ValueError("Espera a que termine: " + self.busy)
+                self._queue.append((label, fn))
+                return
+            self.busy = label
 
         def run():
             try:
                 result = fn()
             except Exception as e:      # el error se muestra en la web
+                traceback.print_exc()
                 result = {"kind": "error", "message": str(e)}
             with self.lock:
-                self.results, self.busy = result, None
-                self.results_version += 1
+                self.busy = None
+                if result is not None:
+                    self.results = result
+                    self.results_version += 1
+                    if result.get("kind") == "champions":
+                        self.champions_gen = result.get("generation")
+                queued = self._queue.pop(0) if self._queue else None
+            if queued:
+                self._background(*queued, queue=True)
         threading.Thread(target=run, daemon=True).start()
+
+    def _autosave(self):
+        """Cada N generaciones se guardan los campeones en segundo plano (sin pausar)."""
+        trainer = self.trainer
+        self._background("Guardando campeones (automático)...",
+                         lambda: {"kind": "champions", "auto": True, **trainer.select_champions()})
 
     # ----- bucle de simulación
 
@@ -224,8 +301,10 @@ class Engine:
         sim = self.sim
         if self.mode == "train":
             if sim.done:
-                self.trainer.end_generation(sim)
+                stats = self.trainer.end_generation(sim)
                 self.history_version += 1
+                if stats["gen"] % config.AUTOSAVE_GENS == 0 and not self.busy:
+                    self._autosave()
                 self.sim = sim = self.trainer.new_simulation()
             sim.step()
         elif self.mode == "watch":
@@ -250,7 +329,9 @@ class Engine:
         with self.lock:
             snap = {"type": "frame", "mode": self.mode, "paused": self.paused, "speed": self.speed,
                     "busy": self.busy, "history_version": self.history_version,
-                    "results_version": self.results_version, "settings": self.settings.to_dict()}
+                    "results_version": self.results_version, "settings": self.settings.to_dict(),
+                    "champions_gen": self.champions_gen,
+                    "training": None if not self.trainer else ("paused" if self.paused else "running")}
             if self.trainer:
                 snap["lab"] = {"pending": self.trainer.pending_changes,
                                "evolution": self.trainer.population.last_info,
@@ -301,4 +382,4 @@ class Engine:
 
     def history(self):
         with self.lock:
-            return list(self.trainer.history) if self.trainer else []
+            return list(self.trainer.history) if self.trainer else list(self.last_history)

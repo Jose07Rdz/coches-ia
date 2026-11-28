@@ -23,7 +23,8 @@ aprender a *manejar*. Al final se prueba a los mejores en **circuitos que nunca 
 - **Evolución:** los 4 mejores pasan intactos (élite); el resto son hijos elegidos por torneo,
   cruzados y mutados.
 - **Campeones:** se corre a toda la población en *todas* las pistas de entrenamiento y se guardan
-  los 5 con mejor promedio (los más "todoterreno").
+  los 5 con mejor promedio (los más "todoterreno"). En la web se guardan **solos**: al terminar,
+  cada 20 generaciones y antes de ir a Campeones o Manejar.
 
 ## 🧬 Laboratorio genético
 
@@ -74,7 +75,7 @@ Abre **http://localhost:8000** en tu navegador, con 4 pestañas:
 
 | Pestaña | Qué haces |
 |---|---|
-| **Entrenar** | Eliges las pistas, inicias, cambias la velocidad (hasta "Máx"), ves la red del líder, la gráfica y los récords. **Guardar campeones** elige a los 5 mejores. |
+| **Entrenar** | **▶ Empezar de cero** o **↻ Continuar desde los campeones**, luego **⏸ Pausar** / **⏹ Terminar**. Un resumen te cuenta en palabras qué pasa. Eliges el *estilo de evolución* y la velocidad; las pistas, los ajustes avanzados, los récords y la red del líder están en secciones plegables. |
 | **Campeones** | Los 5 campeones corren juntos (cada uno con su color) en la pista que elijas. **Evaluar en pistas de prueba** muestra la tabla de resultados en circuitos no vistos. |
 | **Manejar** | Manejas tú con las flechas y ves lo que mide cada sensor. |
 | **Editor de pistas** | Dibujas una pista con clics, la ajustas arrastrando y la guardas. También puedes cargar y modificar las existentes. |

@@ -106,9 +106,25 @@ input[type=range] { width: 100%; padding: 0; }
 #racers .name { flex: 1; }
 #racers .val { font-variant-numeric: tabular-nums; color: var(--dim); }
 
+/* Entrenar simplificado */
+.summary { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; margin: 6px 0 12px; font-size: 13px; line-height: 1.5; }
+.summary:empty { display: none; }
+.summary .big { font-size: 16px; font-weight: 600; color: var(--text); }
+.summary .dim { color: var(--dim); }
+.summary .good { color: var(--green); }
+.summary .bar { height: 6px; background: var(--bg); border-radius: 3px; margin: 6px 0 4px; overflow: hidden; }
+.summary .bar i { display: block; height: 100%; background: var(--accent); }
+button.big { padding: 10px 12px; font-size: 15px; font-weight: 600; }
+.speed-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; color: var(--dim); font-size: 12px; }
+.speed-row .speeds { flex: 1; margin: 0; }
+details.fold { margin: 10px 0; background: var(--panel-2); border-radius: 8px; padding: 6px 12px; }
+details.fold[open] { padding-bottom: 12px; }
+details.fold summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+details.fold .count { color: var(--dim); font-weight: 400; font-size: 12px; }
+details.fold .checklist { background: var(--bg); }
+#net { margin-top: 6px; }
+
 /* Laboratorio genético */
-#lab { margin: 12px 0; background: var(--panel-2); border-radius: 8px; padding: 8px 12px 12px; }
-#lab summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0 2px; }
 .presets button { padding: 5px 0; font-size: 12px; }
 .lab-group { margin: 14px 0 4px; color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }

@@ -5,7 +5,7 @@ const world = $("#world");
 const ctx = world.getContext("2d");
 const W = 1100, H = 800;
 const CAR_L = 20, CAR_W = 10;
-const SPEEDS = [[1, "x1"], [2, "x2"], [5, "x5"], [10, "x10"], [50, "x50"], [1000, "Máx"]];
+const SPEEDS = [[1, "x1"], [5, "x5"], [25, "x25"], [1000, "Máx"]];
 const SPLIT_LABEL = { train: "Entrenamiento", test: "Prueba (no vistas)", custom: "Mis pistas" };
 const COLORS = {
   grass: "#22693a", asphalt: "#3c3d44", wall: "#ececec", cp: "rgba(255,255,255,0.06)",
@@ -62,6 +62,8 @@ async function loadTracks() {
     ${g.items.map((t) => `<label class="check"><input type="checkbox" value="${t.key}"
       ${(first ? t.split === "train" : checked.has(t.key)) ? "checked" : ""}> ${t.name}</label>`).join("")}
   `).join("");
+
+  updateTracksCount();
 
   const options = groups().map((g) => `<optgroup label="${SPLIT_LABEL[g.split]}">
     ${g.items.map((t) => `<option value="${t.key}">${t.name}${t.country ? " · " + t.country : ""}</option>`).join("")}
@@ -176,7 +178,7 @@ function drawRace() {
 }
 
 function idleMessage() {
-  return { train: "Elige pistas y pulsa «Iniciar entrenamiento»",
+  return { train: "Pulsa «Empezar de cero» para entrenar",
            watch: "Elige una pista y pulsa «Ver carrera»",
            manual: "Elige una pista y pulsa «Empezar»" }[tab] || "";
 }
@@ -220,7 +222,7 @@ function onFrame(f) {
   $("#busy").hidden = !f.busy;
   $("#busy").textContent = f.busy || "";
   $$(".speeds button").forEach((b) => b.classList.toggle("active", +b.dataset.speed === f.speed));
-  $("#btn-pause").textContent = f.paused ? "Seguir" : "Pausa";
+  $("#btn-pause").textContent = f.paused ? "▶ Seguir" : "⏸ Pausar";
 
   const showNet = f.brain && tab !== "editor" && tab !== "manual";
   $("#net-box").hidden = !showNet;
@@ -233,7 +235,7 @@ function onFrame(f) {
     (f.paused ? " · PAUSA" : "");
 
   if (f.settings) renderLab(f);
-  if (f.mode === "train") renderTrainStats(f);
+  renderTrainSummary(f);
   if (f.mode === "watch") renderRacers(f.racers);
   if (f.mode === "manual") renderManual(f);
 
@@ -248,17 +250,45 @@ function onFrame(f) {
   }
 }
 
-function renderTrainStats(f) {
-  const t = f.train, last = t.last;
-  $("#train-stats").innerHTML = `
-    <dt>Generación</dt><dd>${t.gen}</dd>
-    <dt>Pista</dt><dd>${f.track_name} (${t.track_index}/${t.n_tracks})</dd>
-    <dt>Vivos</dt><dd>${f.alive} / ${f.total}</dd>
-    <dt>Tiempo</dt><dd>${f.time.toFixed(1)} s</dd>
-    <dt>Líder</dt><dd>${(f.leader_progress * 100).toFixed(0)}% de la vuelta</dd>
-    ${last ? `<dt>Gen. anterior</dt><dd>${last.finished} vueltas en ${last.track}</dd>` : ""}`;
+let lastRecords = [];
+
+// Resumen en palabras de lo que está pasando + qué botones mostrar
+function renderTrainSummary(f) {
+  const training = f.training;          // null | "running" | "paused"
+  $("#train-idle").hidden = !!training;
+  $("#train-running").hidden = !training;
+  $("#btn-resume").hidden = f.champions_gen == null;
+  const disabled = !!f.busy;
+  for (const id of ["#btn-train", "#btn-resume", "#btn-pause", "#btn-stop"]) $(id).disabled = disabled;
+
+  let html;
+  if (f.busy) {
+    html = `<div class="big">⏳ ${f.busy}</div>`;
+  } else if (training && f.train) {
+    const t = f.train, last = t.last, total = f.total;
+    const lead = Math.round(f.leader_progress * 100);
+    html = `<div class="big">Generación ${t.gen} · ${f.track_name}</div>
+      <div class="dim">Pista ${t.track_index} de ${t.n_tracks} · ${f.time.toFixed(1)} s${training === "paused" ? " · <b>en pausa</b>" : ""}</div>
+      <div class="bar"><i style="width:${lead}%"></i></div>
+      Quedan <b>${f.alive}</b> de ${total} coches; el que va adelante lleva el <b>${lead}%</b> de la vuelta.`;
+    if (last) {
+      html += `<div class="dim">Generación anterior (${last.track}): ` +
+        (last.finished ? `<span class="good">${last.finished} completaron la vuelta</span>` +
+          (last.lap ? `, la mejor en ${last.lap.toFixed(2)} s` : "") : "nadie completó la vuelta") + ".</div>";
+    }
+    lastRecords = t.records;
+  } else {
+    const n = $$("#train-tracks input:checked").length;
+    html = `<div class="big">Listo para entrenar</div>
+      <div class="dim">${n} pista${n === 1 ? "" : "s"} · ${f.settings ? f.settings.population : 100} coches por generación. ` +
+      (f.champions_gen != null
+        ? `Tienes campeones guardados (generación ${f.champions_gen}): puedes continuar desde ellos o empezar de cero.`
+        : "Todos empiezan con cerebros al azar; cada generación hereda de los mejores.") + "</div>";
+  }
+  $("#train-summary").innerHTML = html;
+
   $("#records").innerHTML = `<tr><th>Pista</th><th>Mejor vuelta</th><th>Gen</th></tr>` +
-    (t.records.length ? t.records.map((r) => `<tr><td>${r.track}</td><td>${r.lap.toFixed(2)} s</td><td>${r.gen}</td></tr>`).join("")
+    (lastRecords.length ? lastRecords.map((r) => `<tr><td>${r.track}</td><td>${r.lap.toFixed(2)} s</td><td>${r.gen}</td></tr>`).join("")
       : `<tr><td colspan="3" class="hint">Aún nadie completa una vuelta</td></tr>`);
 }
 function renderRecords() { /* los récords llegan en cada frame; nada extra */ }
@@ -296,8 +326,9 @@ function renderResults(res, silent) {
   if (!res || !res.kind) return;
   if (res.kind === "error") { if (!silent) toast(res.message, true); return; }
   if (res.kind === "champions") {
-    $("#champions-result").innerHTML = `<p class="hint">Campeones guardados. Así les fue en las pistas de entrenamiento:</p>` + resultsTable(res);
-    if (!silent) toast("¡Campeones guardados! Míralos en la pestaña Campeones.");
+    $("#champions-result").innerHTML = `<p class="hint">Campeones guardados en la generación ${res.generation ?? "?"}. Así les fue en las pistas de entrenamiento:</p>` + resultsTable(res);
+    if (!silent) toast(res.auto ? `💾 Campeones guardados automáticamente (generación ${res.generation})`
+                                : "¡Campeones guardados! Míralos en la pestaña Campeones.");
   }
   if (res.kind === "test") {
     $("#test-result").innerHTML = resultsTable(res);
@@ -614,11 +645,18 @@ $$(".speeds").forEach((box) => {
   box.onclick = (e) => e.target.dataset.speed && send("speed", { value: +e.target.dataset.speed });
 });
 
-$("#btn-train").onclick = () => {
+function startTraining(resume) {
   const keys = $$("#train-tracks input:checked").map((i) => i.value);
-  if (!keys.length) return toast("Marca al menos una pista", true);
-  send("train", { tracks: keys, resume: $("#resume").checked });
-};
+  if (!keys.length) return toast("Marca al menos una pista en «Pistas de entrenamiento»", true);
+  send("train", { tracks: keys, resume });
+}
+$("#btn-train").onclick = () => startTraining(false);
+$("#btn-resume").onclick = () => startTraining(true);
+$("#train-tracks").addEventListener("change", updateTracksCount);
+function updateTracksCount() {
+  const n = $$("#train-tracks input:checked").length;
+  $("#tracks-count").textContent = `(${n} marcada${n === 1 ? "" : "s"})`;
+}
 $("#btn-pause").onclick = () => send("pause");
 $("#btn-next").onclick = () => send("next_gen");
 $("#btn-stop").onclick = () => send("stop");

@@ -12,6 +12,7 @@ CHAMPIONS_DIR = SAVES_DIR / "champions"
 HISTORY_FILE = SAVES_DIR / "history.csv"
 PLOT_FILE = SAVES_DIR / "fitness.png"
 N_CHAMPIONS = 5             # cuántos mejores modelos se guardan
+AUTOSAVE_GENS = 20          # en la web, los campeones se guardan solos cada N generaciones
 
 # --- Servidor web ---
 HOST = "127.0.0.1"          # solo accesible desde tu computadora

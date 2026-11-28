@@ -42,45 +42,58 @@
   <aside>
     <!-- ENTRENAR -->
     <section data-panel="train">
-      <h2>Pistas de entrenamiento</h2>
-      <p class="hint">Cada generación corre en la siguiente pista marcada, en orden.</p>
-      <div id="train-tracks" class="checklist"></div>
-      <label class="check"><input type="checkbox" id="resume"> Continuar desde los campeones guardados</label>
-      <div class="row">
-        <button id="btn-train" class="primary">Iniciar entrenamiento</button>
-      </div>
-      <div class="row">
-        <button id="btn-pause">Pausa</button>
-        <button id="btn-next">Siguiente gen.</button>
-        <button id="btn-stop">Detener</button>
-      </div>
-      <div class="speeds"></div>
-      <dl id="train-stats" class="stats"></dl>
+      <h2>Entrenar</h2>
+      <div id="train-summary" class="summary"></div>
 
-      <details id="lab" open>
-        <summary>🧬 Laboratorio genético</summary>
-        <p class="hint">Los cambios se aplican al crear la <b>siguiente generación</b> (también puedes ajustarlos antes de iniciar).</p>
-        <div id="lab-presets" class="presets"></div>
-        <p id="lab-preset-help" class="hint"></p>
-        <div id="lab-controls"></div>
-        <div id="lab-status" class="lab-status"></div>
-      </details>
+      <!-- Sin entrenamiento -->
+      <div id="train-idle">
+        <button id="btn-train" class="primary wide big">▶ Empezar de cero</button>
+        <button id="btn-resume" class="wide">↻ Continuar desde los campeones</button>
+      </div>
+      <!-- Entrenando -->
+      <div id="train-running" class="row" hidden>
+        <button id="btn-pause" class="big">⏸ Pausar</button>
+        <button id="btn-stop" class="big">⏹ Terminar</button>
+      </div>
+      <div class="speed-row"><span>Velocidad</span><div class="speeds"></div></div>
 
-      <button id="btn-champions" class="primary wide">Guardar campeones</button>
-      <p class="hint">Prueba a toda la población en todas las pistas marcadas y guarda los 5 mejores en promedio.</p>
-      <div id="champions-result"></div>
+      <h3>Estilo de evolución</h3>
+      <div id="lab-presets" class="presets"></div>
+      <p id="lab-preset-help" class="hint"></p>
+
       <h3>Progreso</h3>
       <canvas id="chart" width="600" height="300"></canvas>
-      <p class="hint legend"><i class="sw best"></i> mejor <i class="sw mean"></i> media · arriba de 1 = vuelta completa (más alto = más rápido) · <i class="sw mark"></i> cambio de ajustes</p>
+      <p class="hint legend"><i class="sw best"></i> mejor <i class="sw mean"></i> promedio · arriba de 1 = completaron la vuelta (más alto = más rápido)</p>
       <ul id="changes" class="changes"></ul>
-      <h3>Récords por pista</h3>
-      <table id="records" class="table"></table>
+
+      <details class="fold">
+        <summary>🗺️ Pistas de entrenamiento <span id="tracks-count" class="count"></span></summary>
+        <p class="hint">Cada generación corre en la siguiente pista marcada, en orden. Se aplica al empezar.</p>
+        <div id="train-tracks" class="checklist"></div>
+      </details>
+
+      <details class="fold" id="lab">
+        <summary>🧬 Ajustes avanzados</summary>
+        <p class="hint">Los cambios se aplican al crear la <b>siguiente generación</b>. Cada cambio queda marcado en la gráfica.</p>
+        <div id="lab-controls"></div>
+        <div id="lab-status" class="lab-status"></div>
+        <div class="row">
+          <button id="btn-next">⏭ Saltar generación</button>
+          <button id="btn-champions">💾 Guardar campeones ya</button>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary>🏁 Récords y campeones</summary>
+        <table id="records" class="table"></table>
+        <div id="champions-result"></div>
+      </details>
     </section>
 
     <!-- CAMPEONES -->
     <section data-panel="watch" hidden>
       <h2>Ver a los campeones</h2>
-      <p class="hint">Ver una carrera detiene el entrenamiento en curso (guarda antes a los campeones). Con «Continuar desde los campeones guardados» lo retomas.</p>
+      <p class="hint">Si estabas entrenando, el entrenamiento termina y los campeones se guardan solos. Lo retomas con «Continuar desde los campeones».</p>
       <select id="watch-track"></select>
       <div class="row"><button id="btn-watch" class="primary">Ver carrera</button><button class="stop">Detener</button></div>
       <div class="speeds"></div>
@@ -95,7 +108,7 @@
     <section data-panel="manual" hidden>
       <h2>Maneja tú</h2>
       <select id="manual-track"></select>
-      <p class="hint">Manejar también detiene el entrenamiento en curso.</p>
+      <p class="hint">Si estabas entrenando, el entrenamiento termina (los campeones se guardan solos).</p>
       <div class="row"><button id="btn-manual" class="primary">Empezar</button><button class="stop">Detener</button></div>
       <p id="manual-status" class="status"></p>
       <p class="hint">Flechas para manejar · <b>R</b> para reiniciar. A la derecha ves lo mismo que ve la IA: lo que mide cada sensor.</p>
@@ -133,10 +146,10 @@
       <button id="ed-delete" class="danger wide">Borrar la pista seleccionada arriba</button>
     </section>
 
-    <section id="net-box" hidden>
-      <h3>Red neuronal del líder</h3>
+    <details id="net-box" class="fold" hidden>
+      <summary>🧠 Red neuronal del líder</summary>
       <canvas id="net" width="600" height="440"></canvas>
-    </section>
+    </details>
   </aside>
 </main>
 <script type="importmap">

@@ -1,8 +1,8 @@
 """Una generación (o una partida manual): mueve los coches, cuenta checkpoints y decide quién sigue.
 
-Fitness (lo que los coches intentan maximizar):
-  - 1 punto por cada checkpoint cruzado en orden
-  - si completa la vuelta: bonus extra, mayor cuanto MENOS frames haya tardado
+Fitness (lo que los coches intentan maximizar), normalizado para comparar pistas de distinto largo:
+  - de 0 a 1 según la fracción de la vuelta completada (checkpoints cruzados en orden)
+  - si completa la vuelta: de 1 a 2, más alto cuanto MENOS tiempo haya tardado
 """
 import numpy as np
 
@@ -74,11 +74,13 @@ class Simulation:
         self.cars.alive[idx[out_of_race]] = False
         self.frame += 1
 
+    def progress(self):
+        """Fracción de la vuelta completada (0..1)."""
+        return np.minimum(self.cp_passed / self.track.n_checkpoints, 1.0)
+
     def fitness(self):
-        n = self.track.n_checkpoints
-        f = self.cp_passed.astype(float)
         speed_bonus = (config.MAX_FRAMES - self.lap_frames) / config.MAX_FRAMES
-        return np.where(self.finished, f + n * (1 + 2 * speed_bonus), f)
+        return np.where(self.finished, 1 + speed_bonus, self.progress())
 
     def leader(self):
         """Índice del mejor coche ahora mismo (prefiere los que siguen vivos)."""

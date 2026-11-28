@@ -1,0 +1,514 @@
+// Coches IA — interfaz web. Python simula; aquí solo dibujamos y mandamos comandos.
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const world = $("#world");
+const ctx = world.getContext("2d");
+const W = 1100, H = 800;
+const CAR_L = 20, CAR_W = 10;
+const SPEEDS = [[1, "x1"], [2, "x2"], [5, "x5"], [10, "x10"], [50, "x50"], [1000, "Máx"]];
+const SPLIT_LABEL = { train: "Entrenamiento", test: "Prueba (no vistas)", custom: "Mis pistas" };
+const COLORS = {
+  grass: "#22693a", asphalt: "#3c3d44", wall: "#ececec", cp: "rgba(255,255,255,0.06)",
+  car: "#50aaff", leader: "#ffd23f", finished: "#3ddc97", sensor: "#ff7a3c",
+};
+
+let tab = "train";
+let tracks = [];
+let frame = null;
+let ws = null;
+let historyVersion = -1, resultsVersion = -1, historyRows = [];
+const layers = {};          // key -> {geo, canvas} | Promise
+
+// ------------------------------------------------------------------ conexión
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { $("#conn").textContent = "conectado"; $("#conn").className = ""; };
+  ws.onclose = () => {
+    $("#conn").textContent = "desconectado"; $("#conn").className = "off";
+    setTimeout(connect, 1000);
+  };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "frame") onFrame(m);
+    else if (m.type === "error") toast(m.message, true);
+  };
+}
+function send(cmd, extra = {}) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cmd, ...extra }));
+}
+
+let toastTimer;
+function toast(msg, error = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = error ? "error" : ""; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 4000);
+}
+
+// ------------------------------------------------------------------ pistas
+
+async function loadTracks() {
+  tracks = await (await fetch("/api/tracks")).json();
+  const groups = (filter = () => true) => Object.keys(SPLIT_LABEL).map((split) => ({
+    split, items: tracks.filter((t) => t.split === split && !t.error && filter(t)),
+  })).filter((g) => g.items.length);
+
+  // checklist de entrenamiento (conserva lo marcado)
+  const checked = new Set($$("#train-tracks input:checked").map((i) => i.value));
+  const first = !$("#train-tracks").children.length;
+  $("#train-tracks").innerHTML = groups().map((g) => `
+    <div class="group">${SPLIT_LABEL[g.split]}</div>
+    ${g.items.map((t) => `<label class="check"><input type="checkbox" value="${t.key}"
+      ${(first ? t.split === "train" : checked.has(t.key)) ? "checked" : ""}> ${t.name}</label>`).join("")}
+  `).join("");
+
+  const options = groups().map((g) => `<optgroup label="${SPLIT_LABEL[g.split]}">
+    ${g.items.map((t) => `<option value="${t.key}">${t.name}${t.country ? " · " + t.country : ""}</option>`).join("")}
+  </optgroup>`).join("");
+  for (const sel of ["#watch-track", "#manual-track", "#ed-load"]) {
+    const prev = $(sel).value;
+    $(sel).innerHTML = options;
+    if (prev) $(sel).value = prev;
+  }
+  if (!$("#watch-track").dataset.init) {
+    const t = tracks.find((t) => t.split === "test");
+    if (t) $("#watch-track").value = t.key;
+    $("#watch-track").dataset.init = 1;
+  }
+}
+
+function trackLayer(key) {
+  if (!layers[key]) {
+    layers[key] = fetch(`/api/track?key=${encodeURIComponent(key)}`)
+      .then((r) => r.json())
+      .then((geo) => {
+        const c = document.createElement("canvas");
+        c.width = W; c.height = H;
+        drawTrack(c.getContext("2d"), geo);
+        layers[key] = { geo, canvas: c };
+      });
+  }
+  return layers[key].canvas ? layers[key] : null;
+}
+
+function drawTrack(g, geo) {
+  g.fillStyle = COLORS.grass;
+  g.fillRect(0, 0, W, H);
+  const { left: L, right: R } = geo;
+  const n = L.length;
+  g.fillStyle = COLORS.asphalt;
+  g.strokeStyle = COLORS.asphalt;
+  g.lineWidth = 1;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    g.beginPath();
+    g.moveTo(...L[i]); g.lineTo(...L[j]); g.lineTo(...R[j]); g.lineTo(...R[i]);
+    g.closePath(); g.fill(); g.stroke();
+  }
+  g.strokeStyle = COLORS.cp;
+  for (let i = 0; i < n; i++) { g.beginPath(); g.moveTo(...L[i]); g.lineTo(...R[i]); g.stroke(); }
+  g.strokeStyle = COLORS.wall;
+  g.lineWidth = 3;
+  for (const b of [L, R]) {
+    g.beginPath(); g.moveTo(...b[0]);
+    for (const p of b) g.lineTo(...p);
+    g.closePath(); g.stroke();
+  }
+  // meta a cuadros
+  const a = L[0], b = R[0];
+  for (let k = 0; k < 8; k++) {
+    g.strokeStyle = k % 2 ? "#000" : "#fff";
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(a[0] + (b[0] - a[0]) * k / 8, a[1] + (b[1] - a[1]) * k / 8);
+    g.lineTo(a[0] + (b[0] - a[0]) * (k + 1) / 8, a[1] + (b[1] - a[1]) * (k + 1) / 8);
+    g.stroke();
+  }
+}
+
+// ------------------------------------------------------------------ dibujo de la carrera
+
+function drawCar(x, y, a, color, outline) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(a);
+  ctx.fillStyle = color;
+  ctx.fillRect(-CAR_L / 2, -CAR_W / 2, CAR_L, CAR_W);
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
+  ctx.fillRect(CAR_L / 2 - 6, -CAR_W / 2 + 2, 3, CAR_W - 4);   // parabrisas: indica el frente
+  if (outline) { ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5; ctx.strokeRect(-CAR_L / 2, -CAR_W / 2, CAR_L, CAR_W); }
+  ctx.restore();
+}
+
+function drawRace() {
+  const f = frame;
+  if (!f || !f.track) {
+    ctx.fillStyle = COLORS.grass; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.font = "24px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(idleMessage(), W / 2, H / 2);
+    ctx.textAlign = "start";
+    return;
+  }
+  const layer = trackLayer(f.track);
+  if (layer) ctx.drawImage(layer.canvas, 0, 0);
+  else { ctx.fillStyle = COLORS.grass; ctx.fillRect(0, 0, W, H); }
+
+  const racerColors = f.racers ? f.racers.map((r) => r.color) : null;
+  f.cars.forEach(([x, y, a, s], i) => {
+    if (s === 0 || i === f.leader) return;
+    const color = racerColors ? racerColors[i] : s === 2 ? COLORS.finished : COLORS.car;
+    drawCar(x, y, a, color, !!racerColors);
+  });
+  const [lx, ly, la, ls] = f.cars[f.leader];
+  if (ls === 1) {   // sensores del líder
+    ctx.strokeStyle = COLORS.sensor; ctx.fillStyle = COLORS.sensor; ctx.lineWidth = 1;
+    f.sensor_angles.forEach((deg, k) => {
+      const ang = la + deg * Math.PI / 180, d = f.sensors[k] * f.sensor_length;
+      const ex = lx + Math.cos(ang) * d, ey = ly + Math.sin(ang) * d;
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.beginPath(); ctx.arc(ex, ey, 3, 0, 7); ctx.fill();
+    });
+  }
+  if (ls !== 0 || f.mode === "manual") {
+    const color = racerColors ? racerColors[f.leader] : f.mode === "manual" ? COLORS.leader : COLORS.leader;
+    drawCar(lx, ly, la, color, true);
+  }
+}
+
+function idleMessage() {
+  return { train: "Elige pistas y pulsa «Iniciar entrenamiento»",
+           watch: "Elige una pista y pulsa «Ver carrera»",
+           manual: "Elige una pista y pulsa «Empezar»" }[tab] || "";
+}
+
+function drawNetwork(brain) {
+  const c = $("#net"), g = c.getContext("2d");
+  g.clearRect(0, 0, c.width, c.height);
+  const { layers: sizes, weights, activations } = brain;
+  const padX = 40, padY = 30;
+  const pos = sizes.map((n, li) => {
+    const x = padX + li * (c.width - 2 * padX) / (sizes.length - 1);
+    return Array.from({ length: n }, (_, k) => [x, padY + (k + 0.5) * (c.height - 2 * padY) / n]);
+  });
+  weights.forEach((Wm, li) => {
+    const max = Math.max(...Wm.flat().map(Math.abs)) || 1;
+    Wm.forEach((row, a) => row.forEach((w, b) => {
+      const v = w / max;
+      if (Math.abs(v) < 0.2) return;
+      g.strokeStyle = v > 0 ? `rgba(61,220,151,${Math.abs(v)})` : `rgba(255,93,108,${Math.abs(v)})`;
+      g.lineWidth = 1 + Math.abs(v) * 1.5;
+      g.beginPath(); g.moveTo(...pos[li][a]); g.lineTo(...pos[li + 1][b]); g.stroke();
+    }));
+  });
+  activations.forEach((acts, li) => acts.forEach((v, k) => {
+    const lum = Math.round(127 + 127 * Math.max(-1, Math.min(1, v)));
+    g.fillStyle = `rgb(${lum},${lum},${lum})`;
+    g.strokeStyle = "#9097a6";
+    g.beginPath(); g.arc(...pos[li][k], 9, 0, 7); g.fill(); g.stroke();
+  }));
+  g.fillStyle = "#9097a6"; g.font = "18px system-ui"; g.textAlign = "center";
+  const outX = pos[pos.length - 1][0][0];
+  ["volante", "gas"].forEach((t, k) => g.fillText(t, outX - 10, pos[pos.length - 1][k][1] - 16));
+  g.fillText("sensores + vel.", pos[0][0][0] + 30, 20);
+  g.textAlign = "start";
+}
+
+// ------------------------------------------------------------------ estado que llega del servidor
+
+function onFrame(f) {
+  frame = f;
+  $("#busy").hidden = !f.busy;
+  $("#busy").textContent = f.busy || "";
+  $$(".speeds button").forEach((b) => b.classList.toggle("active", +b.dataset.speed === f.speed));
+  $("#btn-pause").textContent = f.paused ? "Seguir" : "Pausa";
+
+  const showNet = f.brain && tab !== "editor" && tab !== "manual";
+  $("#net-box").hidden = !showNet;
+  if (showNet) drawNetwork(f.brain);
+
+  // HUD sobre la pista
+  $("#hud").innerHTML = tab === "editor" || !f.track ? "" :
+    `<b>${f.track_name}</b> · ${f.time.toFixed(1)} s` +
+    (f.mode === "train" ? ` · Gen ${f.train.gen} · vivos ${f.alive}/${f.total}` : "") +
+    (f.paused ? " · PAUSA" : "");
+
+  if (f.mode === "train") renderTrainStats(f);
+  if (f.mode === "watch") renderRacers(f.racers);
+  if (f.mode === "manual") renderManual(f);
+
+  if (f.history_version !== historyVersion) {
+    historyVersion = f.history_version;
+    fetch("/api/history").then((r) => r.json()).then((rows) => { historyRows = rows; drawChart(); renderRecords(); });
+  }
+  if (f.results_version !== resultsVersion) {
+    const first = resultsVersion === -1;
+    resultsVersion = f.results_version;
+    fetch("/api/results").then((r) => r.json()).then((res) => renderResults(res, first));
+  }
+}
+
+function renderTrainStats(f) {
+  const t = f.train, last = t.last;
+  $("#train-stats").innerHTML = `
+    <dt>Generación</dt><dd>${t.gen}</dd>
+    <dt>Pista</dt><dd>${f.track_name} (${t.track_index}/${t.n_tracks})</dd>
+    <dt>Vivos</dt><dd>${f.alive} / ${f.total}</dd>
+    <dt>Tiempo</dt><dd>${f.time.toFixed(1)} s</dd>
+    <dt>Líder</dt><dd>${(f.leader_progress * 100).toFixed(0)}% de la vuelta</dd>
+    ${last ? `<dt>Gen. anterior</dt><dd>${last.finished} vueltas en ${last.track}</dd>` : ""}`;
+  $("#records").innerHTML = `<tr><th>Pista</th><th>Mejor vuelta</th><th>Gen</th></tr>` +
+    (t.records.length ? t.records.map((r) => `<tr><td>${r.track}</td><td>${r.lap.toFixed(2)} s</td><td>${r.gen}</td></tr>`).join("")
+      : `<tr><td colspan="3" class="hint">Aún nadie completa una vuelta</td></tr>`);
+}
+function renderRecords() { /* los récords llegan en cada frame; nada extra */ }
+
+function renderRacers(racers) {
+  $("#racers").innerHTML = racers.map((r) => {
+    const now = r.lap != null ? `<span class="ok">${r.lap.toFixed(2)} s</span>`
+      : r.state === 0 ? `<span class="fail">chocó (${Math.round(r.progress * 100)}%)</span>`
+      : `${Math.round(r.progress * 100)}%`;
+    const last = r.last == null ? "" : ` · antes: ${typeof r.last === "number" ? r.last.toFixed(2) + " s" : r.last}`;
+    return `<div class="racer"><span class="dot" style="background:${r.color}"></span>
+      <span class="name">${r.name}</span><span class="val">${now}${last}</span></div>`;
+  }).join("");
+}
+
+function renderManual(f) {
+  $("#manual-status").textContent = f.status || "";
+  $("#manual-sensors").innerHTML = `<dt>Tiempo</dt><dd>${f.time.toFixed(2)} s</dd>
+    <dt>Velocidad</dt><dd>${f.leader_speed.toFixed(1)}</dd>
+    <dt>Vuelta</dt><dd>${(f.leader_progress * 100).toFixed(0)}%</dd>` +
+    f.sensor_angles.map((a, k) => `<dt>Sensor ${a > 0 ? "+" : ""}${a}°</dt><dd>${f.sensors[k].toFixed(2)}</dd>`).join("");
+}
+
+function resultsTable(res) {
+  const cell = (c) => c.lap != null ? `<td class="ok">${c.lap.toFixed(2)}s</td>`
+    : `<td class="fail">${Math.round(c.progress * 100)}%</td>`;
+  return `<div class="scroll-x"><table class="table">
+    <tr><th></th>${res.tracks.map((t) => `<th title="${t}">${t.split(/[ -]/)[0].slice(0, 9)}</th>`).join("")}<th>✓</th></tr>
+    ${res.rows.map((r) => `<tr><td>${r.name.replace("Campeon", "C")}</td>${r.cells.map(cell).join("")}
+      <td>${r.completed}/${res.tracks.length}</td></tr>`).join("")}
+  </table></div><p class="hint">Verde = tiempo de vuelta · rojo = % recorrido antes de chocar</p>`;
+}
+
+function renderResults(res, silent) {
+  if (!res || !res.kind) return;
+  if (res.kind === "error") { if (!silent) toast(res.message, true); return; }
+  if (res.kind === "champions") {
+    $("#champions-result").innerHTML = `<p class="hint">Campeones guardados. Así les fue en las pistas de entrenamiento:</p>` + resultsTable(res);
+    if (!silent) toast("¡Campeones guardados! Míralos en la pestaña Campeones.");
+  }
+  if (res.kind === "test") {
+    $("#test-result").innerHTML = resultsTable(res);
+    if (!silent) toast("Evaluación terminada");
+  }
+}
+
+function drawChart() {
+  const c = $("#chart"), g = c.getContext("2d");
+  g.clearRect(0, 0, c.width, c.height);
+  const pad = 34, w = c.width - pad - 10, h = c.height - pad - 10;
+  const y = (v) => 10 + h - (v / 2) * h;
+  g.strokeStyle = "#333846"; g.fillStyle = "#9097a6"; g.font = "16px system-ui";
+  for (const v of [0, 1, 2]) {
+    g.beginPath(); g.moveTo(pad, y(v)); g.lineTo(pad + w, y(v)); g.stroke();
+    g.fillText(v, 10, y(v) + 5);
+  }
+  if (!historyRows.length) { g.fillText("Aún no hay generaciones", pad + 20, c.height / 2); return; }
+  const n = historyRows.length;
+  const x = (i) => pad + (n === 1 ? w / 2 : (i * w) / (n - 1));
+  for (const [key, color] of [["mean", "#50aaff"], ["best", "#ffd23f"]]) {
+    g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
+    historyRows.forEach((r, i) => (i ? g.lineTo(x(i), y(r[key])) : g.moveTo(x(i), y(r[key]))));
+    g.stroke();
+  }
+  g.lineWidth = 1;
+  g.fillStyle = "#9097a6";
+  g.fillText(`gen ${historyRows[n - 1].gen}`, pad + w - 60, c.height - 6);
+}
+
+// ------------------------------------------------------------------ editor de pistas
+
+const ed = { points: [], undo: [], drag: -1, preview: null, timer: null };
+
+function edCoords(e) {
+  const r = world.getBoundingClientRect();
+  return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+}
+function edPush() { ed.undo.push(JSON.stringify(ed.points)); if (ed.undo.length > 100) ed.undo.shift(); }
+function edUndo() { if (ed.undo.length) { ed.points = JSON.parse(ed.undo.pop()); edChanged(); } }
+
+function distToSegment(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+function edChanged() {
+  clearTimeout(ed.timer);
+  ed.timer = setTimeout(async () => {
+    if (ed.points.length < 4) {
+      ed.preview = null;
+      showProblems([`Faltan puntos: ${ed.points.length}/4 mínimo`]);
+      return;
+    }
+    const r = await fetch("/api/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ points: ed.points, width: +$("#ed-width").value }),
+    });
+    ed.preview = await r.json();
+    showProblems(ed.preview.problems);
+  }, 120);
+}
+
+function showProblems(problems) {
+  const ul = $("#ed-problems");
+  ul.className = problems.length ? "" : "ok";
+  ul.innerHTML = problems.length ? problems.map((p) => `<li>${p}</li>`).join("") : "<li>✓ Pista válida</li>";
+}
+
+function drawEditor() {
+  if (ed.preview && ed.preview.left) drawTrack(ctx, ed.preview);
+  else { ctx.fillStyle = COLORS.grass; ctx.fillRect(0, 0, W, H); }
+  const pts = ed.points;
+  if (pts.length > 1) {
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(...pts[0]);
+    pts.forEach((p) => ctx.lineTo(...p));
+    if (pts.length > 2) ctx.closePath();
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (pts.length > 1) {   // flecha de sentido
+    const [a, b] = pts, ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    ctx.save(); ctx.translate(...a); ctx.rotate(ang);
+    ctx.fillStyle = "#ff5d6c";
+    ctx.beginPath(); ctx.moveTo(34, 0); ctx.lineTo(18, -8); ctx.lineTo(18, 8); ctx.fill();
+    ctx.fillRect(10, -2, 10, 4);
+    ctx.restore();
+  }
+  pts.forEach((p, i) => {
+    ctx.fillStyle = i === 0 ? "#ff5d6c" : "#ffd23f";
+    ctx.strokeStyle = "#000";
+    ctx.beginPath(); ctx.arc(...p, i === 0 ? 9 : 7, 0, 7); ctx.fill(); ctx.stroke();
+  });
+  if (!pts.length) {
+    ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.font = "22px system-ui"; ctx.textAlign = "center";
+    ctx.fillText("Haz clic para poner puntos de la línea central (mínimo 4)", W / 2, H / 2);
+    ctx.textAlign = "start";
+  }
+}
+
+world.addEventListener("contextmenu", (e) => tab === "editor" && e.preventDefault());
+world.addEventListener("mousedown", (e) => {
+  if (tab !== "editor") return;
+  const p = edCoords(e);
+  const hit = ed.points.findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 12);
+  if (e.button === 2) {
+    if (hit >= 0) { edPush(); ed.points.splice(hit, 1); edChanged(); }
+    return;
+  }
+  edPush();
+  if (hit >= 0) { ed.drag = hit; return; }
+  let best = -1, bestD = 30;
+  if (ed.points.length >= 3) {
+    ed.points.forEach((a, i) => {
+      const d = distToSegment(p, a, ed.points[(i + 1) % ed.points.length]);
+      if (d < bestD) { bestD = d; best = i; }
+    });
+  }
+  if (best >= 0) { ed.points.splice(best + 1, 0, p); ed.drag = best + 1; }
+  else { ed.points.push(p); ed.drag = ed.points.length - 1; }
+  edChanged();
+});
+window.addEventListener("mousemove", (e) => {
+  if (tab !== "editor" || ed.drag < 0) return;
+  const [x, y] = edCoords(e);
+  ed.points[ed.drag] = [Math.max(0, Math.min(W, x)), Math.max(0, Math.min(H, y))];
+  edChanged();
+});
+window.addEventListener("mouseup", () => (ed.drag = -1));
+
+$("#ed-width").addEventListener("input", () => { $("#ed-width-val").textContent = $("#ed-width").value; edChanged(); });
+$("#ed-undo").onclick = edUndo;
+$("#ed-clear").onclick = () => { if (ed.points.length && confirm("¿Borrar todos los puntos?")) { edPush(); ed.points = []; edChanged(); } };
+$("#ed-reverse").onclick = () => { if (ed.points.length > 2) { edPush(); ed.points = [ed.points[0], ...ed.points.slice(1).reverse()]; edChanged(); } };
+$("#ed-load-btn").onclick = async () => {
+  const key = $("#ed-load").value;
+  if (!key) return;
+  const geo = await (await fetch(`/api/track?key=${encodeURIComponent(key)}`)).json();
+  edPush();
+  ed.points = geo.control.map((p) => [...p]);
+  $("#ed-width").value = geo.width; $("#ed-width-val").textContent = geo.width;
+  $("#ed-name").value = geo.name;
+  $("#ed-split").value = key.split("/")[0];
+  edChanged();
+};
+$("#ed-save").onclick = async () => {
+  const body = { name: $("#ed-name").value, split: $("#ed-split").value, width: +$("#ed-width").value,
+                 points: ed.points, overwrite: $("#ed-overwrite").checked };
+  const r = await fetch("/api/tracks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await r.json();
+  if (!r.ok) { showProblems(res.problems || [res.error]); toast("No se guardó: revisa los problemas", true); return; }
+  delete layers[res.key];
+  await loadTracks();
+  toast(`Pista guardada como ${res.key}`);
+};
+$("#ed-delete").onclick = async () => {
+  const key = $("#ed-load").value;
+  if (!key || !confirm(`¿Borrar definitivamente la pista ${key}?`)) return;
+  const r = await fetch(`/api/track?key=${encodeURIComponent(key)}`, { method: "DELETE" });
+  if (r.ok) { delete layers[key]; await loadTracks(); toast(`Pista ${key} borrada`); }
+  else toast((await r.json()).error, true);
+};
+
+// ------------------------------------------------------------------ controles
+
+$$("#tabs button").forEach((b) => (b.onclick = () => {
+  tab = b.dataset.tab;
+  $$("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
+  $$("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== tab));
+  if (tab === "editor") edChanged();
+}));
+
+$$(".speeds").forEach((box) => {
+  box.innerHTML = SPEEDS.map(([v, l]) => `<button data-speed="${v}">${l}</button>`).join("");
+  box.onclick = (e) => e.target.dataset.speed && send("speed", { value: +e.target.dataset.speed });
+});
+
+$("#btn-train").onclick = () => {
+  const keys = $$("#train-tracks input:checked").map((i) => i.value);
+  if (!keys.length) return toast("Marca al menos una pista", true);
+  send("train", { tracks: keys, resume: $("#resume").checked });
+};
+$("#btn-pause").onclick = () => send("pause");
+$("#btn-next").onclick = () => send("next_gen");
+$("#btn-stop").onclick = () => send("stop");
+$$(".stop").forEach((b) => (b.onclick = () => send("stop")));
+$("#btn-champions").onclick = () => send("champions");
+$("#btn-watch").onclick = () => send("watch", { track: $("#watch-track").value });
+$("#btn-evaluate").onclick = () => send("evaluate");
+$("#btn-manual").onclick = () => { send("manual", { track: $("#manual-track").value }); world.focus(); };
+
+const keys = { ArrowLeft: 0, ArrowRight: 0, ArrowUp: 0, ArrowDown: 0 };
+function sendKeys() { send("keys", { steer: keys.ArrowRight - keys.ArrowLeft, throttle: keys.ArrowUp - keys.ArrowDown }); }
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (tab === "editor" && (e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); edUndo(); return; }
+  if (tab !== "manual") return;
+  if (e.key in keys) { e.preventDefault(); if (!keys[e.key]) { keys[e.key] = 1; sendKeys(); } }
+  if (e.key === "r" || e.key === "R") send("restart");
+});
+window.addEventListener("keyup", (e) => {
+  if (tab === "manual" && e.key in keys) { keys[e.key] = 0; sendKeys(); }
+});
+
+// ------------------------------------------------------------------ arranque
+
+function loop() {
+  if (tab === "editor") drawEditor(); else drawRace();
+  requestAnimationFrame(loop);
+}
+loadTracks();
+connect();
+drawChart();
+loop();

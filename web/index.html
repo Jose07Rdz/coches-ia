@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coches IA</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Coches IA</h1>
+  <nav id="tabs">
+    <button data-tab="train" class="active">Entrenar</button>
+    <button data-tab="watch">Campeones</button>
+    <button data-tab="manual">Manejar</button>
+    <button data-tab="editor">Editor de pistas</button>
+  </nav>
+  <span id="busy" hidden></span>
+  <span id="conn" class="off">desconectado</span>
+</header>
+
+<main>
+  <div id="stage">
+    <canvas id="world" width="1100" height="800"></canvas>
+    <div id="hud"></div>
+    <div id="toast" hidden></div>
+  </div>
+
+  <aside>
+    <!-- ENTRENAR -->
+    <section data-panel="train">
+      <h2>Pistas de entrenamiento</h2>
+      <p class="hint">Cada generación corre en la siguiente pista marcada, en orden.</p>
+      <div id="train-tracks" class="checklist"></div>
+      <label class="check"><input type="checkbox" id="resume"> Continuar desde los campeones guardados</label>
+      <div class="row">
+        <button id="btn-train" class="primary">Iniciar entrenamiento</button>
+      </div>
+      <div class="row">
+        <button id="btn-pause">Pausa</button>
+        <button id="btn-next">Siguiente gen.</button>
+        <button id="btn-stop">Detener</button>
+      </div>
+      <div class="speeds"></div>
+      <dl id="train-stats" class="stats"></dl>
+      <button id="btn-champions" class="primary wide">Guardar campeones</button>
+      <p class="hint">Prueba a toda la población en todas las pistas marcadas y guarda los 5 mejores en promedio.</p>
+      <div id="champions-result"></div>
+      <h3>Progreso</h3>
+      <canvas id="chart" width="600" height="300"></canvas>
+      <p class="hint legend"><i class="sw best"></i> mejor <i class="sw mean"></i> media · arriba de 1 = vuelta completa (más alto = más rápido)</p>
+      <h3>Récords por pista</h3>
+      <table id="records" class="table"></table>
+    </section>
+
+    <!-- CAMPEONES -->
+    <section data-panel="watch" hidden>
+      <h2>Ver a los campeones</h2>
+      <p class="hint">Ver una carrera detiene el entrenamiento en curso (guarda antes a los campeones). Con «Continuar desde los campeones guardados» lo retomas.</p>
+      <select id="watch-track"></select>
+      <div class="row"><button id="btn-watch" class="primary">Ver carrera</button><button class="stop">Detener</button></div>
+      <div class="speeds"></div>
+      <div id="racers"></div>
+      <h3>Evaluación en pistas no vistas</h3>
+      <p class="hint">Corre a los campeones guardados en las pistas de la carpeta <code>test/</code>, que nunca usaron para entrenar.</p>
+      <button id="btn-evaluate" class="primary wide">Evaluar en pistas de prueba</button>
+      <div id="test-result"></div>
+    </section>
+
+    <!-- MANEJAR -->
+    <section data-panel="manual" hidden>
+      <h2>Maneja tú</h2>
+      <select id="manual-track"></select>
+      <p class="hint">Manejar también detiene el entrenamiento en curso.</p>
+      <div class="row"><button id="btn-manual" class="primary">Empezar</button><button class="stop">Detener</button></div>
+      <p id="manual-status" class="status"></p>
+      <p class="hint">Flechas para manejar · <b>R</b> para reiniciar. A la derecha ves lo mismo que ve la IA: lo que mide cada sensor.</p>
+      <dl id="manual-sensors" class="stats"></dl>
+    </section>
+
+    <!-- EDITOR -->
+    <section data-panel="editor" hidden>
+      <h2>Editor de pistas</h2>
+      <p class="hint">
+        <b>Clic</b> en el pasto: agrega un punto (si es cerca de la línea, lo inserta ahí) ·
+        <b>arrastra</b> para mover · <b>clic derecho</b> borra · <b>Ctrl+Z</b> deshace.
+        El punto rojo es la meta y la flecha marca el sentido.
+      </p>
+      <label>Cargar pista existente
+        <span class="row"><select id="ed-load"></select><button id="ed-load-btn">Cargar</button></span>
+      </label>
+      <label>Nombre <input id="ed-name" value="Mi pista"></label>
+      <label>Carpeta
+        <select id="ed-split">
+          <option value="custom">custom (mis pistas)</option>
+          <option value="train">train (entrenamiento)</option>
+          <option value="test">test (prueba)</option>
+        </select>
+      </label>
+      <label>Ancho: <span id="ed-width-val">60</span> px <input type="range" id="ed-width" min="40" max="100" value="60"></label>
+      <div class="row">
+        <button id="ed-reverse">Invertir sentido</button>
+        <button id="ed-undo">Deshacer</button>
+        <button id="ed-clear">Limpiar</button>
+      </div>
+      <ul id="ed-problems"></ul>
+      <label class="check"><input type="checkbox" id="ed-overwrite"> Sobrescribir si ya existe</label>
+      <button id="ed-save" class="primary wide">Guardar pista</button>
+      <button id="ed-delete" class="danger wide">Borrar la pista seleccionada arriba</button>
+    </section>
+
+    <section id="net-box" hidden>
+      <h3>Red neuronal del líder</h3>
+      <canvas id="net" width="600" height="440"></canvas>
+    </section>
+  </aside>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -42,17 +42,21 @@ def ray_distances(origins, dirs, seg_a, seg_b, max_len):
     return np.minimum(t.min(axis=1), max_len)
 
 
+def segments_cross_matrix(p1, p2, seg_a, seg_b):
+    """Matriz (M, S) bool: ¿el segmento i (p1->p2) cruza al segmento j (seg_a->seg_b)?"""
+    t, u, denom = _solve(
+        p1[:, None, :], (p2 - p1)[:, None, :],
+        seg_a[None, :, :], (seg_b - seg_a)[None, :, :],
+    )
+    return (denom != 0) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1)
+
+
 def segments_cross_any(p1, p2, seg_a, seg_b):
     """¿Cada segmento p1->p2 cruza ALGUNO de los segmentos seg_a->seg_b?
 
     p1, p2: (M, 2); seg_a, seg_b: (S, 2). Devuelve (M,) bool.
     """
-    t, u, denom = _solve(
-        p1[:, None, :], (p2 - p1)[:, None, :],
-        seg_a[None, :, :], (seg_b - seg_a)[None, :, :],
-    )
-    hit = (denom != 0) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1)
-    return hit.any(axis=1)
+    return segments_cross_matrix(p1, p2, seg_a, seg_b).any(axis=1)
 
 
 def segments_cross_pairwise(p1, p2, a, b):

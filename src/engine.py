@@ -1,0 +1,277 @@
+"""Motor de la app web: corre la simulación en un hilo propio y genera "fotos" para el navegador.
+
+Modos:
+  idle    nada corriendo
+  train   entrenamiento (la pista rota cada generación)
+  watch   los campeones guardados corren juntos en una pista
+  manual  tú manejas con el teclado
+"""
+import json
+import re
+import threading
+import time
+import unicodedata
+
+import numpy as np
+
+import config
+from src.simulation import Simulation
+from src.track import Track, list_tracks
+from src.trainer import Trainer, evaluate, load_champions, results_table
+
+SPLITS = ("train", "test", "custom")
+CHAMPION_COLORS = ["#ffd23f", "#ff5d8f", "#3ddc97", "#4cc9f0", "#c77dff"]
+_KEY_RE = re.compile(r"^(train|test|custom)/[A-Za-z0-9_\-]+$")
+
+
+# ---------------------------------------------------------------- pistas
+
+def track_path(key):
+    if not _KEY_RE.match(key or ""):
+        raise ValueError(f"Pista inválida: {key}")
+    return config.TRACKS_DIR / f"{key}.json"
+
+
+def load_track(key):
+    path = track_path(key)
+    if not path.exists():
+        raise ValueError(f"No existe la pista {key}")
+    return Track.load(path)
+
+
+def all_tracks():
+    out = []
+    for split in SPLITS:
+        for path in list_tracks(split):
+            try:
+                t = Track.load(path)
+                out.append({"key": t.key, "split": split, "name": t.name, "country": t.country})
+            except Exception as e:          # una pista rota no debe tumbar la app
+                out.append({"key": f"{split}/{path.stem}", "split": split,
+                            "name": path.stem, "error": str(e)})
+    return out
+
+
+def slugify(name):
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    s = re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_").lower()
+    return s or "pista"
+
+
+def save_track(name, split, width, points, overwrite=False):
+    if split not in SPLITS:
+        raise ValueError("Carpeta inválida")
+    data = {"name": name.strip() or "Mi pista", "width": float(width),
+            "points": [[round(float(x), 1), round(float(y), 1)] for x, y in points], "fit": False}
+    problems = Track(data).problems()
+    if problems:
+        return None, problems
+    key = f"{split}/{slugify(data['name'])}"
+    path = track_path(key)
+    if path.exists() and not overwrite:
+        return None, [f"Ya existe una pista llamada así en {split}/ (marca 'sobrescribir')"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return key, []
+
+
+# ---------------------------------------------------------------- motor
+
+class Engine:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.mode = "idle"
+        self.sim = None
+        self.trainer = None
+        self.speed = 1
+        self.paused = False
+        self.keys = (0.0, 0.0)
+        self.status = ""
+        self.busy = None              # texto mientras corre un trabajo largo (campeones, evaluación)
+        self.history_version = 0
+        self.results = None
+        self.results_version = 0
+        self.watch_names = []
+        self.watch_last = []
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    # ----- comandos (los llama el servidor)
+
+    def start_training(self, keys, resume=False):
+        tracks = [load_track(k) for k in keys]
+        if resume and not load_champions():
+            raise ValueError("No hay campeones guardados para continuar")
+        with self.lock:
+            self.trainer = Trainer(tracks, resume)
+            self.sim = self.trainer.new_simulation()
+            self.mode, self.paused = "train", False
+            self.history_version += 1
+
+    def watch(self, key):
+        champions = load_champions()
+        if not champions:
+            raise ValueError("Todavía no hay campeones. Entrena y pulsa 'Guardar campeones'.")
+        track = load_track(key)
+        with self.lock:
+            self.sim = Simulation(track, champions)
+            self.watch_names = [f"Campeon {i + 1}" for i in range(len(champions))]
+            self.watch_last = [None] * len(champions)
+            self.mode, self.paused = "watch", False
+
+    def manual(self, key):
+        track = load_track(key)
+        with self.lock:
+            self.sim = Simulation(track)
+            self.mode, self.paused, self.status = "manual", False, "Usa las flechas"
+
+    def stop(self):
+        with self.lock:
+            self.mode, self.sim = "idle", None
+
+    def set_speed(self, value):
+        with self.lock:
+            self.speed = int(np.clip(value, 1, 1000))
+
+    def toggle_pause(self):
+        with self.lock:
+            self.paused = not self.paused
+
+    def next_generation(self):
+        with self.lock:
+            if self.mode == "train" and self.sim:
+                self.sim.cars.alive[:] = False
+
+    def set_keys(self, steer, throttle):
+        with self.lock:
+            self.keys = (float(np.clip(steer, -1, 1)), float(np.clip(throttle, -1, 1)))
+
+    def restart_manual(self):
+        with self.lock:
+            if self.mode == "manual" and self.sim:
+                self.sim = Simulation(self.sim.track)
+                self.status = "Usa las flechas"
+
+    def save_champions(self):
+        if self.mode != "train" or not self.trainer:
+            raise ValueError("Primero inicia un entrenamiento")
+        trainer = self.trainer
+        self._background("Eligiendo campeones (todas las pistas de entrenamiento)...",
+                         lambda: {"kind": "champions", **trainer.select_champions()})
+
+    def evaluate_test(self, keys=None):
+        champions = load_champions()
+        if not champions:
+            raise ValueError("Todavía no hay campeones guardados")
+        tracks = [load_track(k) for k in keys] if keys else [Track.load(p) for p in list_tracks("test")]
+
+        def job():
+            return {"kind": "test", **results_table(*evaluate(champions, tracks), tracks)}
+        self._background("Evaluando campeones en pistas que nunca vieron...", job)
+
+    def _background(self, label, fn):
+        if self.busy:
+            raise ValueError("Espera a que termine: " + self.busy)
+        self.busy = label
+
+        def run():
+            try:
+                result = fn()
+            except Exception as e:      # el error se muestra en la web
+                result = {"kind": "error", "message": str(e)}
+            with self.lock:
+                self.results, self.busy = result, None
+                self.results_version += 1
+        threading.Thread(target=run, daemon=True).start()
+
+    # ----- bucle de simulación
+
+    def _loop(self):
+        while True:
+            t0 = time.perf_counter()
+            with self.lock:
+                if self.sim is not None and not self.paused and self.mode != "idle":
+                    steps = self.speed if self.mode != "manual" else 1
+                    for _ in range(steps):
+                        self._step()
+                        if time.perf_counter() - t0 > 0.05:   # no congelar la vista
+                            break
+            time.sleep(max(0.0, 1 / config.FPS - (time.perf_counter() - t0)))
+
+    def _step(self):
+        sim = self.sim
+        if self.mode == "train":
+            if sim.done:
+                self.trainer.end_generation(sim)
+                self.history_version += 1
+                self.sim = sim = self.trainer.new_simulation()
+            sim.step()
+        elif self.mode == "watch":
+            if sim.done:
+                laps = sim.lap_frames / config.FPS
+                self.watch_last = [round(float(laps[i]), 2) if sim.finished[i]
+                                   else f"{sim.progress()[i] * 100:.0f}%" for i in range(sim.cars.n)]
+                self.sim = sim = Simulation(sim.track, sim.brains)
+            sim.step()
+        elif self.mode == "manual" and not sim.done:
+            sim.step(self.keys)
+            if sim.finished[0]:
+                self.status = f"¡Vuelta en {sim.best_lap_seconds():.2f} s! (R para repetir)"
+            elif sim.crashed[0]:
+                self.status = "¡Chocaste! (R para reintentar)"
+            elif not sim.cars.alive[0]:
+                self.status = "Demasiado lento (R para reintentar)"
+
+    # ----- foto del estado para el navegador
+
+    def snapshot(self):
+        with self.lock:
+            snap = {"type": "frame", "mode": self.mode, "paused": self.paused, "speed": self.speed,
+                    "busy": self.busy, "history_version": self.history_version,
+                    "results_version": self.results_version}
+            sim = self.sim
+            if sim is None:
+                return snap
+            cars = sim.cars
+            state = np.where(sim.finished, 2, np.where(cars.alive, 1, 0))
+            leader = sim.leader()
+            snap.update({
+                "track": sim.track.key, "track_name": sim.track.name,
+                "time": round(sim.frame / config.FPS, 2),
+                "cars": np.round(np.column_stack([cars.x, cars.y, cars.angle, state]), 2).tolist(),
+                "leader": leader, "alive": int(cars.alive.sum()), "total": cars.n,
+                "sensors": np.round(sim.sensors[leader], 3).tolist(),
+                "sensor_angles": config.SENSOR_ANGLES_DEG, "sensor_length": config.SENSOR_LENGTH,
+                "leader_progress": round(float(sim.progress()[leader]), 3),
+                "leader_speed": round(float(cars.speed[leader]), 2),
+            })
+            if sim.brains is not None:
+                brain = sim.brains[leader]
+                if brain.activations:
+                    snap["brain"] = {"layers": brain.layers,
+                                     "weights": [np.round(w, 2).tolist() for w in brain.weights],
+                                     "activations": [np.round(a, 2).tolist() for a in brain.activations]}
+            if self.mode == "train":
+                t = self.trainer
+                snap["train"] = {
+                    "gen": t.generation,
+                    "track_index": (t.generation - 1) % len(t.tracks) + 1,
+                    "n_tracks": len(t.tracks),
+                    "last": t.history[-1] if t.history else None,
+                    "records": [{"track": k, "lap": round(v[0], 2), "gen": v[1]}
+                                for k, v in t.records.items()],
+                }
+            elif self.mode == "watch":
+                progress = sim.progress()
+                snap["racers"] = [{
+                    "name": name, "color": CHAMPION_COLORS[i % len(CHAMPION_COLORS)],
+                    "state": int(state[i]), "progress": round(float(progress[i]), 3),
+                    "lap": round(float(sim.lap_frames[i] / config.FPS), 2) if sim.finished[i] else None,
+                    "last": self.watch_last[i],
+                } for i, name in enumerate(self.watch_names)]
+            elif self.mode == "manual":
+                snap["status"] = self.status
+            return snap
+
+    def history(self):
+        with self.lock:
+            return list(self.trainer.history) if self.trainer else []

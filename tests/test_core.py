@@ -1,8 +1,12 @@
 import numpy as np
+import pytest
 
+import config
 from src.brain import Brain
+from src.engine import slugify, track_path
 from src.geometry import ray_distances, segments_cross_any, segments_cross_pairwise
-from src.track import Track
+from src.simulation import Simulation
+from src.track import Track, list_tracks
 
 
 def test_ray_hits_wall_in_front():
@@ -52,9 +56,45 @@ def test_mutation_changes_copy_not_original(tmp_path):
     assert np.array_equal(loaded.weights[0], child.weights[0])
 
 
-def test_track_start_is_clear_of_walls():
-    track = Track()
-    d = ray_distances(track.start_pos[None, :], np.array([[np.cos(track.start_angle + np.pi / 2),
-                                                              np.sin(track.start_angle + np.pi / 2)]]),
+ALL_TRACKS = sorted(config.TRACKS_DIR.rglob("*.json"))
+
+
+@pytest.mark.parametrize("path", ALL_TRACKS, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_every_track_is_valid(path):
+    track = Track.load(path)
+    assert track.problems() == []
+    side = track.start_angle + np.pi / 2
+    d = ray_distances(track.start_pos[None, :], np.array([[np.cos(side), np.sin(side)]]),
                       track.wall_a, track.wall_b, max_len=1000)
     assert np.isclose(d[0], track.width / 2, atol=1)
+
+
+def test_there_are_five_train_and_five_test_tracks():
+    assert len(list_tracks("train")) == 5
+    assert len(list_tracks("test")) == 5
+
+
+def test_validator_detects_overlapping_track():
+    # Una "pista" en forma de 8 aplastado: dos tramos casi encimados
+    t = Track({"width": 60, "fit": False,
+               "points": [[100, 400], [500, 380], [900, 400], [500, 420]]})
+    assert t.problems()
+
+
+def test_fitness_is_normalized_and_rewards_speed():
+    track = Track.load(ALL_TRACKS[0])
+    sim = Simulation(track, n_cars=2)
+    sim.cp_passed[:] = [track.n_checkpoints // 2, track.n_checkpoints]
+    sim.finished[1] = True
+    sim.lap_frames[1] = 600
+    f = sim.fitness()
+    assert np.isclose(f[0], 0.5, atol=0.02)
+    assert 1 < f[1] < 2
+    sim.lap_frames[1] = 500        # más rápido -> más fitness
+    assert sim.fitness()[1] > f[1]
+
+
+def test_slugify_and_key_validation():
+    assert slugify("Mónaco 2026!") == "monaco_2026"
+    with pytest.raises(ValueError):
+        track_path("../config")

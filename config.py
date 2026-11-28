@@ -8,10 +8,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 TRACKS_DIR = ROOT / "tracks"
 SAVES_DIR = ROOT / "saves"
-DEFAULT_TRACK = TRACKS_DIR / "pista1.json"
-BEST_BRAIN_FILE = SAVES_DIR / "best.npz"
+CHAMPIONS_DIR = SAVES_DIR / "champions"
 HISTORY_FILE = SAVES_DIR / "history.csv"
 PLOT_FILE = SAVES_DIR / "fitness.png"
+N_CHAMPIONS = 5             # cuántos mejores modelos se guardan
+
+# --- Servidor web ---
+HOST = "127.0.0.1"          # solo accesible desde tu computadora
+PORT = 8000
 
 # --- Ventana ---
 TRACK_AREA_WIDTH = 1100     # zona donde se dibuja la pista
@@ -21,6 +25,7 @@ HEIGHT = 800
 FPS = 60                    # 1 paso de simulación = 1/60 s de "tiempo de carrera"
 
 # --- Pista ---
+TRACK_WIDTH = 60            # ancho por defecto (cada pista puede definir el suyo)
 CHECKPOINT_SPACING = 30     # píxeles entre checkpoints (se reparten a lo largo de la pista)
 
 # --- Coche (unidades: píxeles y frames) ---
